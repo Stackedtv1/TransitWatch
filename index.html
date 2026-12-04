@@ -412,6 +412,10 @@
   .kd-form[hidden]{display:none}
   .kd-hint{font-size:12px;color:var(--muted);margin:0}
   .kd-del{color:var(--alert)!important;border-color:var(--alert)!important}
+  .kd-letter{margin-top:12px;border-top:1px solid var(--rail);padding-top:10px;display:flex;flex-direction:column;gap:10px}
+  .kd-letter h4{margin:0;font-size:12.5px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+  .kd-letter input[type=text],.kd-letter textarea{background:var(--ink)}
+  .kd-letter-text{min-height:260px;font-size:13px;line-height:1.5}
 </style>
 </head>
 <body>
@@ -2057,6 +2061,7 @@ const KID_WINDOW_H = 1;        // +/- hours around pickup / drop-off
 
 let kidPickMap = null, kidPickPin = null, kidPicked = null;
 let kidOpen = null;            // id of the expanded stop
+let kidLetter = null;          // id of the stop whose district letter is open
 const kidMaps = {};
 const kidData = {};            // id -> { incidents, reports, fresh:Set }
 
@@ -2190,8 +2195,10 @@ function renderKids(){
       <p class="kd-sum">${kidSummary(s, d.incidents, amN, pmN, d.reports)}</p>
       <div class="kd-acts">
         <button type="button" class="ai-btn sm" data-act="toggle">${open ? 'Hide details' : 'See details'}</button>
+        <button type="button" class="ai-btn sm" data-act="letter">${kidLetter === s.id ? 'Close letter' : 'Ask district to review'}</button>
         <button type="button" class="ai-btn sm kd-del" data-act="delete">Remove</button>
       </div>
+      ${kidLetter === s.id ? kidLetterPanel(s) : ''}
       ${open ? `<div class="kd-detail">
         <div class="kd-map" id="kdmap-${s.id}"></div>
         <h4>Police-reported incidents</h4>
@@ -2204,7 +2211,140 @@ function renderKids(){
   }).join('');
 
   if(kidOpen && kidData[kidOpen] && !kidData[kidOpen].error) drawKidMap(list.find(s => s.id === kidOpen));
+  if(kidLetter) updateKidLetter();
 }
+
+/* ---- District evidence pack: a ready-to-send letter asking the school
+   district to review a bus stop, built from the stop's real numbers. ---- */
+const KID_PARENT_KEY = 'tw_kidparent';
+
+function kidParent(){
+  try { return JSON.parse(localStorage.getItem(KID_PARENT_KEY) || '{}'); } catch(e){ return {}; }
+}
+
+function kidLetterPanel(s){
+  const p = kidParent();
+  const v = k => escapeHtml(p[k] || '');
+  return `<div class="kd-letter" data-id="${s.id}">
+    <h4>Letter to the school district</h4>
+    <p class="kd-hint">Fill in what you want included. Send it to your school's transportation office. This information stays on your phone.</p>
+    <label class="f">Your name<input type="text" data-lf="parent" maxlength="60" value="${v('parent')}"></label>
+    <label class="f">Child's full name<input type="text" data-lf="child" maxlength="60" value="${escapeHtml(s.childFull || s.kid)}"></label>
+    <div class="row">
+      <label class="f">School<input type="text" data-lf="school" maxlength="80" value="${v('school')}"></label>
+      <label class="f">Grade<input type="text" data-lf="grade" maxlength="10" value="${escapeHtml(s.grade || '')}"></label>
+    </div>
+    <label class="f">Bus or route number (if you know it)<input type="text" data-lf="bus" maxlength="30" value="${escapeHtml(s.bus || '')}"></label>
+    <label class="f">Phone or email to reach you<input type="text" data-lf="contact" maxlength="80" value="${v('contact')}"></label>
+    <label class="f">Anything you've seen yourself (optional)<textarea data-lf="note" maxlength="500">${escapeHtml(s.note || '')}</textarea></label>
+    <label class="f">The letter<textarea class="kd-letter-text" id="kidLetterText" readonly></textarea></label>
+    <div class="kd-acts">
+      <button type="button" class="ai-btn sm" data-lact="copy">Copy</button>
+      <button type="button" class="ai-btn sm" data-lact="email">Email it</button>
+      <button type="button" class="ai-btn sm" data-lact="share">Share</button>
+    </div>
+  </div>`;
+}
+
+function kidLetterFields(){
+  const box = document.querySelector('.kd-letter'); if(!box) return null;
+  const f = {};
+  box.querySelectorAll('[data-lf]').forEach(el => { f[el.dataset.lf] = el.value.trim(); });
+  return f;
+}
+
+function kidStopStats(s){
+  const d = kidData[s.id];
+  const amH = hourOf(s.am), pmH = hourOf(s.pm);
+  const inc = d.incidents;
+  const am = inc.filter(i => nearHour(i.hour, amH));
+  const pm = inc.filter(i => nearHour(i.hour, pmH));
+  const types = {};
+  inc.forEach(i => { types[i.charge] = (types[i.charge] || 0) + 1; });
+  const serious = inc.filter(i => /assault|robbery|weapon|homicide|kidnap|sex|carjack/i.test(i.charge)).length;
+  return { inc, am, pm, types, serious, reports: d.reports };
+}
+
+function buildKidLetter(s, f){
+  const st = kidStopStats(s);
+  const fmtD = at => at ? new Date(at).toLocaleDateString([], { month:'long', day:'numeric', year:'numeric' }) : 'date not listed';
+  const fmtH = h => h == null ? 'time not listed' : fmtTime(`${h}:00`);
+  const today = new Date().toLocaleDateString([], { month:'long', day:'numeric', year:'numeric' });
+  const child = f.child || s.kid;
+  const first = child.split(/\s+/)[0];
+  const map = `https://www.google.com/maps?q=${s.lat.toFixed(6)},${s.lng.toFixed(6)}`;
+  const L_ = [];
+
+  L_.push(today, '', 'To: Student Transportation Department', '');
+  L_.push(`Subject: Request to review the school bus stop at ${s.label}`, '');
+  L_.push('Hello,', '');
+  L_.push(`My child, ${child}${f.grade ? ` (grade ${f.grade})` : ''}${f.school ? `, attends ${f.school}` : ''} and is assigned to the bus stop at ${s.label}${f.bus ? ` (bus/route ${f.bus})` : ''}. ${first} waits there at about ${fmtTime(s.am)} and is dropped off around ${fmtTime(s.pm)}.`, '');
+  L_.push(`I am asking the district to review whether this stop is safe for students, and to consider moving it or adding supervision. Here is what public records show for the area within about one block (${KID_RADIUS_M} meters) of the stop over the last ${KID_DAYS} days:`, '');
+
+  if(!st.inc.length){
+    L_.push(`- No police-reported incidents were found in that area in the last ${KID_DAYS} days.`);
+  } else {
+    L_.push(`- ${st.inc.length} police-reported incident${st.inc.length === 1 ? '' : 's'} in total, including ${st.serious} involving assault, robbery, weapons or similar.`);
+    L_.push(`- By type: ` + Object.entries(st.types).sort((a, b) => b[1] - a[1]).map(([t, n]) => `${t} (${n})`).join(', ') + '.');
+    L_.push(`- ${st.am.length} happened within an hour of the morning pickup time, and ${st.pm.length} within an hour of the afternoon drop-off time.`);
+  }
+  if(st.reports.length)
+    L_.push(`- ${st.reports.length} safety report${st.reports.length === 1 ? '' : 's'} from transit riders within about 300 meters in the same period.`);
+  L_.push('');
+
+  const near = [...st.am, ...st.pm].sort((a, b) => new Date(b.at) - new Date(a.at));
+  if(near.length){
+    L_.push('Incidents near pickup or drop-off time:');
+    near.slice(0, 10).forEach(i => L_.push(`- ${fmtD(i.at)}, around ${fmtH(i.hour)}: ${i.charge}${i.where ? ` near ${i.where}` : ''}`));
+    L_.push('');
+  }
+
+  if(f.note){ L_.push('What I have seen myself:', f.note, ''); }
+
+  L_.push(`Stop location on a map: ${map}`, '');
+  L_.push('I would appreciate a written response letting me know whether the stop will be reviewed, and what options are available. Thank you for your time.', '');
+  L_.push('Sincerely,', f.parent || '[Your name]');
+  if(f.contact) L_.push(f.contact);
+  L_.push('', `Source: Detroit Police Department RMS Crime Incidents (City of Detroit Open Data Portal), pulled ${today}. Rider reports from TransitWatch (transitwatch.netlify.app). Counts show what was reported; they are not a rating of the neighborhood.`);
+  return L_.join('\n');
+}
+
+function updateKidLetter(){
+  const s = kidStops().find(x => x.id === kidLetter);
+  const ta = document.getElementById('kidLetterText');
+  if(!s || !ta || !kidData[s.id] || kidData[s.id].error) return;
+  ta.value = buildKidLetter(s, kidLetterFields() || {});
+}
+
+function kidLetterSubject(s){ return `Request to review school bus stop at ${s.label}`; }
+
+document.getElementById('kidList').addEventListener('input', e => {
+  const el = e.target.closest('[data-lf]'); if(!el || !kidLetter) return;
+  const f = kidLetterFields();
+  /* parent details are shared across stops; child details belong to this stop */
+  localStorage.setItem(KID_PARENT_KEY, JSON.stringify({ parent: f.parent, school: f.school, contact: f.contact }));
+  const list = kidStops(); const me = list.find(x => x.id === kidLetter);
+  if(me){ me.childFull = f.child; me.grade = f.grade; me.bus = f.bus; me.note = f.note; saveKidStops(list); }
+  updateKidLetter();
+});
+
+document.getElementById('kidList').addEventListener('click', async e => {
+  const b = e.target.closest('[data-lact]'); if(!b) return;
+  const s = kidStops().find(x => x.id === kidLetter); if(!s) return;
+  const text = document.getElementById('kidLetterText').value;
+  if(b.dataset.lact === 'copy'){
+    try { await navigator.clipboard.writeText(text); toast('Letter copied'); }
+    catch(err){ const ta = document.getElementById('kidLetterText'); ta.select(); toast('Select all and copy'); }
+  } else if(b.dataset.lact === 'email'){
+    location.href = `mailto:?subject=${encodeURIComponent(kidLetterSubject(s))}&body=${encodeURIComponent(text)}`;
+  } else if(b.dataset.lact === 'share'){
+    if(navigator.share){
+      try { await navigator.share({ title: kidLetterSubject(s), text }); } catch(err){ /* cancelled */ }
+    } else {
+      try { await navigator.clipboard.writeText(text); toast('Sharing not available here, so the letter was copied'); } catch(err){ toast('Use Copy instead'); }
+    }
+  }
+});
 
 function drawKidMap(s){
   if(!s) return;
@@ -2361,7 +2501,11 @@ document.getElementById('kidForm').addEventListener('submit', async e => {
 document.getElementById('kidList').addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if(!b) return;
   const id = b.closest('.kd-card').dataset.id;
-  if(b.dataset.act === 'toggle'){
+  if(b.dataset.act === 'letter'){
+    kidLetter = kidLetter === id ? null : id;
+    renderKids();
+    if(kidLetter){ const box = document.querySelector('.kd-letter'); if(box) box.scrollIntoView({ behavior:'smooth', block:'start' }); }
+  } else if(b.dataset.act === 'toggle'){
     kidOpen = kidOpen === id ? null : id;
     renderKids();
   } else if(b.dataset.act === 'delete'){
@@ -2369,6 +2513,7 @@ document.getElementById('kidList').addEventListener('click', e => {
     if(kidMaps[id]){ kidMaps[id].remove(); delete kidMaps[id]; }
     delete kidData[id];
     if(kidOpen === id) kidOpen = null;
+    if(kidLetter === id) kidLetter = null;
     renderKids();
     toast('Stop removed');
   }
