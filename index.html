@@ -374,6 +374,44 @@
   .pop-arr{min-width:220px;margin-top:4px}
   .pop-arr .arr .to span,.pop-arr .arr .min small{color:#5B6B85}
   .lv-legend{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;font-size:11.5px;color:var(--muted)}
+  /* ---- Kids: school bus stop safety ---- */
+  .kd-wrap{padding:var(--pad);display:flex;flex-direction:column;gap:12px;padding-bottom:40px}
+  .kd-intro{font-size:13.5px;color:var(--muted);line-height:1.5;margin:0}
+  .kd-card{background:var(--surface);border:1px solid var(--rail);border-left:4px solid var(--rail);
+    border-radius:8px;padding:12px 14px;margin-bottom:10px}
+  .kd-card.lv1{border-left-color:var(--safe)} .kd-card.lv2{border-left-color:var(--warn)} .kd-card.lv3{border-left-color:var(--alert)}
+  .kd-h{display:flex;align-items:baseline;gap:8px}
+  .kd-h h3{margin:0;font-size:16px;font-weight:600}
+  .kd-h .kd-times{margin-left:auto;font-size:12px;color:var(--muted)}
+  .kd-where{font-size:12.5px;color:var(--muted);margin:2px 0 0}
+  .kd-new{display:inline-block;background:var(--alert);color:#fff;border-radius:999px;
+    font-size:11.5px;font-weight:700;padding:2px 8px;margin-top:8px}
+  .kd-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--rail);
+    border-radius:6px;overflow:hidden;margin-top:10px}
+  .kd-stats div{background:var(--ink);padding:9px 8px}
+  .kd-stats b{display:block;font-family:'Archivo Narrow',sans-serif;font-size:23px;line-height:1}
+  .kd-stats span{font-size:11px;color:var(--muted);line-height:1.3;display:block;margin-top:3px}
+  .kd-sum{font-size:13.5px;margin:10px 0 0;line-height:1.5;color:#BFD2EE}
+  .kd-acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+  .kd-detail{margin-top:10px;border-top:1px solid var(--rail);padding-top:10px}
+  .kd-detail h4{margin:10px 0 4px;font-size:12.5px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+  .kd-row{font-size:13px;padding:6px 0;border-bottom:1px solid rgba(30,78,143,.5);display:flex;gap:8px}
+  .kd-row .t{margin-left:auto;color:var(--muted);white-space:nowrap;font-size:12px}
+  .kd-row.fresh{color:var(--paper);font-weight:600}
+  .kd-map{height:200px;border-radius:8px;margin-top:8px;background:var(--ink)}
+  .kd-src{font-size:11.5px;color:var(--muted);margin:10px 0 0;line-height:1.45}
+  .kd-form{background:var(--surface);border:1px solid var(--rail);border-radius:8px;padding:14px;
+    display:flex;flex-direction:column;gap:12px}
+  .kd-form h3{margin:0;font-size:16px}
+  .kd-form input[type=time]{background:var(--ink);border:1px solid var(--rail);border-radius:8px;
+    padding:10px 12px;color:var(--paper);width:100%}
+  .kd-form input[type=text]{background:var(--ink)}
+  .kd-search{display:flex;gap:8px}
+  .kd-search input{flex:1}
+  .kd-pickmap{height:220px;border-radius:8px;background:var(--ink)}
+  .kd-form[hidden]{display:none}
+  .kd-hint{font-size:12px;color:var(--muted);margin:0}
+  .kd-del{color:var(--alert)!important;border-color:var(--alert)!important}
 </style>
 </head>
 <body>
@@ -498,6 +536,39 @@
     <section class="view" id="v-routes">
       <div id="routeList"><div class="empty">Loading routes…</div></div>
     </section>
+    <section class="view" id="v-kids">
+      <div class="kd-wrap" id="kidsWrap">
+        <p class="kd-intro">Save your child's school bus stop to see police-reported incidents and rider reports around it, with a closer look at the hours they're actually standing there.</p>
+        <div id="kidList"></div>
+        <button type="button" class="submit" id="kidAddBtn">+ Add a bus stop</button>
+        <form class="kd-form" id="kidForm" hidden>
+          <h3>Add a bus stop</h3>
+          <label class="f">Child's first name or nickname
+            <input type="text" id="kidName" maxlength="30" placeholder="Jaylen">
+          </label>
+          <label class="f">Where's the stop?
+            <div class="kd-search">
+              <input type="text" id="kidAddr" maxlength="120" placeholder="Gratiot &amp; 8 Mile, or a street address">
+              <button type="button" class="ai-btn sm" id="kidFind">Find</button>
+            </div>
+          </label>
+          <button type="button" class="ai-btn" id="kidHere" style="margin-top:0">I'm at the stop now</button>
+          <div class="kd-pickmap" id="kidPickMap"></div>
+          <p class="kd-hint" id="kidPickNote">Search or use your location, then drag the pin to the exact corner.</p>
+          <div class="row">
+            <label class="f">Morning pickup
+              <input type="time" id="kidAm" value="07:15">
+            </label>
+            <label class="f">Afternoon drop-off
+              <input type="time" id="kidPm" value="15:30">
+            </label>
+          </div>
+          <button type="submit" class="submit" id="kidSave">Save stop</button>
+          <button type="button" class="ai-btn" id="kidCancel" style="margin-top:0">Cancel</button>
+          <p class="note">Saved only on this phone. Nothing about your child is sent to TransitWatch.</p>
+        </form>
+      </div>
+    </section>
   </main>
 
   <nav>
@@ -505,6 +576,7 @@
     <button data-view="report"><span class="g">✚</span>Report</button>
     <button data-view="near"><span class="g">☰</span>Nearby</button>
     <button data-view="routes"><span class="g">⑂</span>Routes</button>
+    <button data-view="kids"><span class="g">🎒</span>Kids</button>
     <button data-view="help"><span class="g">✚</span>Help</button>
   </nav>
 </div>
@@ -821,6 +893,7 @@ function switchView(name){
   if(name === 'help') loadResources();
   if(name === 'routes') loadRoutes();
   if(name === 'near') loadNearBuses();
+  if(name === 'kids') loadKids();
 }
 document.querySelector('nav').addEventListener('click', e => {
   const b = e.target.closest('[data-view]'); if(b) switchView(b.dataset.view);
@@ -1967,6 +2040,338 @@ document.getElementById('shelterBtn').addEventListener('click', () => {
     document.querySelectorAll('#helpFilters .chip').forEach(c =>
       c.setAttribute('aria-pressed', String(c.dataset.kind === 'indoors')));
   });
+});
+
+/* ================= Kids: school bus stop safety =================
+   A parent saves their child's bus stop (kept only on this phone). For each
+   stop TransitWatch shows police-reported incidents within about a block
+   (City of Detroit open data, past 30 days), how many happened around the
+   child's pickup and drop-off hours, and TransitWatch rider reports nearby.
+   Incidents that weren't there the last time the parent looked are flagged
+   as new. */
+
+const KID_KEY = 'tw_kidstops';
+const KID_RADIUS_M = 150;      // about a block, same as route scoring
+const KID_DAYS = 30;
+const KID_WINDOW_H = 1;        // +/- hours around pickup / drop-off
+
+let kidPickMap = null, kidPickPin = null, kidPicked = null;
+let kidOpen = null;            // id of the expanded stop
+const kidMaps = {};
+const kidData = {};            // id -> { incidents, reports, fresh:Set }
+
+function kidStops(){
+  try { return JSON.parse(localStorage.getItem(KID_KEY) || '[]'); } catch(e){ return []; }
+}
+function saveKidStops(list){ localStorage.setItem(KID_KEY, JSON.stringify(list)); }
+
+function hourOf(t){ const h = parseInt(String(t || '').split(':')[0], 10); return isFinite(h) ? h : null; }
+function fmtTime(t){
+  const [h, m] = String(t || '').split(':').map(Number);
+  if(!isFinite(h)) return '';
+  const ap = h >= 12 ? 'pm' : 'am', hh = ((h + 11) % 12) + 1;
+  return `${hh}:${String(m || 0).padStart(2, '0')}${ap}`;
+}
+function nearHour(h, target){
+  if(h == null || target == null) return false;
+  const d = Math.abs(h - target);
+  return Math.min(d, 24 - d) <= KID_WINDOW_H;
+}
+function incKey(i){ return `${i.at}|${i.charge}|${i.lat.toFixed(5)},${i.lng.toFixed(5)}`; }
+
+async function fetchStopIncidents(lat, lng){
+  const since = new Date(Date.now() - KID_DAYS * 86400000).toISOString().slice(0, 10) + ' 00:00:00';
+  const params = new URLSearchParams({
+    where: `incident_occurred_at >= TIMESTAMP '${since}' AND (` + DPD_CATS.map(c => `offense_category LIKE '%${c}%'`).join(' OR ') + ')',
+    geometry: `${lng},${lat}`,
+    geometryType: 'esriGeometryPoint',
+    inSR: '4326', outSR: '4326',
+    distance: String(KID_RADIUS_M),
+    units: 'esriSRUnit_Meter',
+    spatialRel: 'esriSpatialRelIntersects',
+    outFields: 'offense_category,incident_occurred_at,incident_hour_of_day,nearest_intersection',
+    orderByFields: 'incident_occurred_at DESC',
+    returnGeometry: 'true',
+    resultRecordCount: '500',
+    f: 'geojson'
+  });
+  const r = await fetch(DPD_URL + '?' + params.toString());
+  if(!r.ok) throw new Error('DPD ' + r.status);
+  const gj = await r.json();
+  return (gj.features || []).map(f => {
+    const c = f.geometry?.coordinates; if(!c) return null;
+    const p = f.properties || {};
+    return {
+      lat: c[1], lng: c[0],
+      charge: tidyCat(p.offense_category || 'Incident'),
+      hour: p.incident_hour_of_day == null ? null : Number(p.incident_hour_of_day),
+      at: p.incident_occurred_at,
+      where: p.nearest_intersection || null
+    };
+  }).filter(Boolean).sort((a, b) => new Date(b.at) - new Date(a.at));
+}
+
+async function fetchStopReports(lat, lng){
+  const { data, error } = await db.rpc('nearby_reports', {
+    in_lat: lat, in_lng: lng, radius_km: 0.3, max_age_days: KID_DAYS
+  });
+  if(error){ console.warn('kid reports', error); return []; }
+  return data || [];
+}
+
+function kidLevel(inc, windowN, reports){
+  const serious = inc.filter(i => /assault|robbery|weapon|homicide|kidnap|sex|carjack/i.test(i.charge)).length;
+  const bad = reports.filter(r => r.severity >= 3).length;
+  if(windowN >= 3 || serious >= 4 || bad >= 1) return 3;
+  if(inc.length || reports.length) return 2;
+  return 1;
+}
+
+function kidSummary(s, inc, amN, pmN, reports){
+  if(!inc.length && !reports.length)
+    return `No police-reported incidents within about a block in the last ${KID_DAYS} days, and no rider reports nearby.`;
+  const counts = {};
+  inc.forEach(i => { counts[i.charge] = (counts[i.charge] || 0) + 1; });
+  const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 2)
+    .map(([c, n]) => `${n} ${c}`).join(', ');
+  const parts = [];
+  if(inc.length) parts.push(`${inc.length} police-reported incident${inc.length === 1 ? '' : 's'} within about a block (${top}).`);
+  const win = amN + pmN;
+  if(inc.length) parts.push(win
+    ? `${win} happened within an hour of ${escapeHtml(s.kid)}'s pickup or drop-off time.`
+    : `None happened within an hour of ${escapeHtml(s.kid)}'s pickup or drop-off time.`);
+  if(reports.length) parts.push(`${reports.length} rider report${reports.length === 1 ? '' : 's'} nearby.`);
+  return parts.join(' ');
+}
+
+function renderKids(){
+  const el = document.getElementById('kidList');
+  const list = kidStops();
+  if(!list.length){
+    el.innerHTML = `<div class="empty" style="padding:28px 12px"><strong>No stops saved yet</strong>
+      Add your child's bus stop to see what's been happening around it.</div>`;
+    return;
+  }
+  el.innerHTML = list.map(s => {
+    const d = kidData[s.id];
+    const head = `
+      <div class="kd-h"><h3>${escapeHtml(s.kid)}'s stop</h3>
+        <span class="kd-times">${fmtTime(s.am)} · ${fmtTime(s.pm)}</span></div>
+      <p class="kd-where">${escapeHtml(s.label || 'Pinned location')}</p>`;
+    if(!d) return `<article class="kd-card" data-id="${s.id}">${head}<p class="kd-sum">Checking the area…</p></article>`;
+    if(d.error) return `<article class="kd-card" data-id="${s.id}">${head}
+      <p class="kd-sum">Couldn't load police data right now. Check your connection and open this tab again.</p></article>`;
+
+    const amH = hourOf(s.am), pmH = hourOf(s.pm);
+    const amN = d.incidents.filter(i => nearHour(i.hour, amH)).length;
+    const pmN = d.incidents.filter(i => nearHour(i.hour, pmH)).length;
+    const lv = kidLevel(d.incidents, amN + pmN, d.reports);
+    const open = kidOpen === s.id;
+
+    const rows = d.incidents.slice(0, 25).map(i => {
+      const isNew = d.fresh.has(incKey(i));
+      const win = nearHour(i.hour, amH) ? ' · near pickup' : nearHour(i.hour, pmH) ? ' · near drop-off' : '';
+      const when = i.at ? new Date(i.at).toLocaleDateString([], { month:'short', day:'numeric' }) : '';
+      const hr = i.hour != null ? fmtTime(`${i.hour}:00`) : '';
+      return `<div class="kd-row${isNew ? ' fresh' : ''}"><span>${isNew ? 'NEW · ' : ''}${escapeHtml(i.charge)}${win}</span>
+        <span class="t">${when}${hr ? ' · ' + hr : ''}</span></div>`;
+    }).join('');
+    const reps = d.reports.slice(0, 10).map(r => `<div class="kd-row"><span>${CAT_LABEL[r.category] || r.category}${
+      r.description ? ' — ' + escapeHtml(r.description) : ''}</span><span class="t">${ago(r.created_at)}</span></div>`).join('');
+
+    return `<article class="kd-card lv${lv}" data-id="${s.id}">
+      ${head}
+      ${d.fresh.size ? `<span class="kd-new">${d.fresh.size} new since you last checked</span>` : ''}
+      <div class="kd-stats">
+        <div><b>${d.incidents.length}</b><span>police incidents, ${KID_DAYS} days</span></div>
+        <div><b>${amN}</b><span>around ${fmtTime(s.am)} pickup</span></div>
+        <div><b>${pmN}</b><span>around ${fmtTime(s.pm)} drop-off</span></div>
+      </div>
+      <p class="kd-sum">${kidSummary(s, d.incidents, amN, pmN, d.reports)}</p>
+      <div class="kd-acts">
+        <button type="button" class="ai-btn sm" data-act="toggle">${open ? 'Hide details' : 'See details'}</button>
+        <button type="button" class="ai-btn sm kd-del" data-act="delete">Remove</button>
+      </div>
+      ${open ? `<div class="kd-detail">
+        <div class="kd-map" id="kdmap-${s.id}"></div>
+        <h4>Police-reported incidents</h4>
+        ${rows || '<div class="kd-row"><span>None in the last ' + KID_DAYS + ' days</span></div>'}
+        <h4>Rider reports nearby</h4>
+        ${reps || '<div class="kd-row"><span>None in the last ' + KID_DAYS + ' days</span></div>'}
+        <p class="kd-src">Police data: Detroit Police Department open data, within ${KID_RADIUS_M} m (about a block) of the stop, past ${KID_DAYS} days. It covers Detroit only and can run a day or two behind. Counts show what was reported, not how safe a place is.</p>
+      </div>` : ''}
+    </article>`;
+  }).join('');
+
+  if(kidOpen && kidData[kidOpen] && !kidData[kidOpen].error) drawKidMap(list.find(s => s.id === kidOpen));
+}
+
+function drawKidMap(s){
+  if(!s) return;
+  const el = document.getElementById('kdmap-' + s.id); if(!el) return;
+  if(kidMaps[s.id]){ kidMaps[s.id].remove(); delete kidMaps[s.id]; }
+  const m = L.map(el, { zoomControl:false, attributionControl:false }).setView([s.lat, s.lng], 17);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19 }).addTo(m);
+  L.circle([s.lat, s.lng], { radius: KID_RADIUS_M, color:'#F5C21B', weight:1, fillOpacity:.06 }).addTo(m);
+  L.circleMarker([s.lat, s.lng], { radius:8, color:'#071736', weight:2, fillColor:'#F5C21B', fillOpacity:1 })
+    .addTo(m).bindPopup(`${escapeHtml(s.kid)}'s stop`);
+  const d = kidData[s.id];
+  d.incidents.forEach(i => {
+    L.circleMarker([i.lat, i.lng], { radius:6, color:'#fff', weight:1,
+      fillColor: d.fresh.has(incKey(i)) ? '#FF5C5C' : '#F5A623', fillOpacity:.9 })
+      .addTo(m).bindPopup(`<b>${escapeHtml(i.charge)}</b><br>${i.at ? new Date(i.at).toLocaleDateString() : ''}${
+        i.where ? '<br>' + escapeHtml(i.where) : ''}`);
+  });
+  kidMaps[s.id] = m;
+  setTimeout(() => m.invalidateSize(), 60);
+}
+
+async function checkKidStop(s){
+  try{
+    const [incidents, reports] = await Promise.all([
+      fetchStopIncidents(s.lat, s.lng), fetchStopReports(s.lat, s.lng)
+    ]);
+    const keys = incidents.map(incKey);
+    const seen = new Set(s.seen || []);
+    /* first check of a new stop: everything is the baseline, nothing is "new" */
+    const fresh = new Set(s.seen ? keys.filter(k => !seen.has(k)) : []);
+    kidData[s.id] = { incidents, reports, fresh };
+    const list = kidStops(); const me = list.find(x => x.id === s.id);
+    if(me){ me.seen = keys; me.checkedAt = new Date().toISOString(); saveKidStops(list); }
+  }catch(e){
+    console.error('kid stop', e);
+    kidData[s.id] = { error: true };
+  }
+}
+
+async function loadKids(){
+  const list = kidStops();
+  list.forEach(s => { delete kidData[s.id]; });
+  renderKids();
+  await Promise.all(list.map(checkKidStop));
+  renderKids();
+}
+
+/* ---- add-a-stop form ---- */
+function setKidPick(lat, lng, label, zoom){
+  kidPicked = { lat, lng, label: label || kidPicked?.label || null };
+  if(!kidPickMap) return;
+  if(kidPickPin) kidPickPin.setLatLng([lat, lng]);
+  else {
+    kidPickPin = L.marker([lat, lng], { draggable:true }).addTo(kidPickMap);
+    kidPickPin.on('dragend', () => {
+      const p = kidPickPin.getLatLng();
+      kidPicked = { lat: p.lat, lng: p.lng, label: kidPicked?.label || null };
+      document.getElementById('kidPickNote').textContent = 'Pin moved. Save when it sits on the stop.';
+    });
+  }
+  kidPickMap.setView([lat, lng], zoom || 17);
+}
+
+function openKidForm(){
+  const f = document.getElementById('kidForm');
+  f.hidden = false;
+  document.getElementById('kidAddBtn').hidden = true;
+  kidPicked = null;
+  if(!kidPickMap){
+    kidPickMap = L.map('kidPickMap', { zoomControl:false, attributionControl:false })
+      .setView([DEFAULT_POS.lat, DEFAULT_POS.lng], 12);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19 }).addTo(kidPickMap);
+    kidPickMap.on('click', e => {
+      setKidPick(e.latlng.lat, e.latlng.lng, null, kidPickMap.getZoom());
+      document.getElementById('kidPickNote').textContent = 'Pin dropped. Drag it if it needs to move.';
+    });
+  }
+  setTimeout(() => kidPickMap.invalidateSize(), 60);
+  document.getElementById('kidName').focus();
+}
+
+function closeKidForm(){
+  document.getElementById('kidForm').hidden = true;
+  document.getElementById('kidAddBtn').hidden = false;
+  document.getElementById('kidForm').reset();
+  if(kidPickPin){ kidPickPin.remove(); kidPickPin = null; }
+  kidPicked = null;
+  document.getElementById('kidPickNote').textContent = 'Search or use your location, then drag the pin to the exact corner.';
+}
+
+async function findKidAddr(){
+  const q = document.getElementById('kidAddr').value.trim();
+  const note = document.getElementById('kidPickNote');
+  if(!q){ note.textContent = 'Type an address or two cross streets first.'; return; }
+  note.textContent = 'Searching…';
+  try{
+    const params = new URLSearchParams({
+      SingleLine: /detroit|mi\b|michigan/i.test(q) ? q : q + ', Detroit, MI',
+      f: 'json', maxLocations: '1', outFields: 'Match_addr',
+      location: `${DEFAULT_POS.lng},${DEFAULT_POS.lat}`
+    });
+    const r = await fetch('https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?' + params);
+    const j = await r.json();
+    const c = j.candidates && j.candidates[0];
+    if(!c){ note.textContent = "Couldn't find that. Try cross streets like \"Gratiot & 8 Mile\", or tap the map."; return; }
+    setKidPick(c.location.y, c.location.x, c.address, 17);
+    note.textContent = `Found ${c.address}. Drag the pin to the exact corner if needed.`;
+  }catch(e){
+    console.error('geocode', e);
+    note.textContent = "Search isn't working right now. Tap the map to drop the pin instead.";
+  }
+}
+
+document.getElementById('kidAddBtn').addEventListener('click', openKidForm);
+document.getElementById('kidCancel').addEventListener('click', closeKidForm);
+document.getElementById('kidFind').addEventListener('click', findKidAddr);
+document.getElementById('kidAddr').addEventListener('keydown', e => {
+  if(e.key === 'Enter'){ e.preventDefault(); findKidAddr(); }
+});
+document.getElementById('kidHere').addEventListener('click', () => {
+  const note = document.getElementById('kidPickNote');
+  if(!navigator.geolocation){ note.textContent = "This phone can't share location. Search or tap the map."; return; }
+  note.textContent = 'Getting your location…';
+  navigator.geolocation.getCurrentPosition(
+    p => { setKidPick(p.coords.latitude, p.coords.longitude, 'Pinned at the stop', 18);
+           note.textContent = 'Pinned where you are. Drag it if needed.'; },
+    () => { note.textContent = 'Location is off. Search or tap the map instead.'; },
+    { enableHighAccuracy:true, timeout:10000 });
+});
+
+document.getElementById('kidForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const kid = document.getElementById('kidName').value.trim();
+  if(!kid){ toast("Add your child's name"); return; }
+  if(!kidPicked){ toast('Set where the stop is first'); return; }
+  const s = {
+    id: crypto.randomUUID(),
+    kid,
+    label: kidPicked.label || document.getElementById('kidAddr').value.trim() || 'Pinned location',
+    lat: kidPicked.lat, lng: kidPicked.lng,
+    am: document.getElementById('kidAm').value || '07:15',
+    pm: document.getElementById('kidPm').value || '15:30',
+    seen: null
+  };
+  const list = kidStops(); list.push(s); saveKidStops(list);
+  closeKidForm();
+  kidOpen = s.id;
+  renderKids();
+  await checkKidStop(s);
+  renderKids();
+  toast('Stop saved');
+});
+
+document.getElementById('kidList').addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if(!b) return;
+  const id = b.closest('.kd-card').dataset.id;
+  if(b.dataset.act === 'toggle'){
+    kidOpen = kidOpen === id ? null : id;
+    renderKids();
+  } else if(b.dataset.act === 'delete'){
+    saveKidStops(kidStops().filter(s => s.id !== id));
+    if(kidMaps[id]){ kidMaps[id].remove(); delete kidMaps[id]; }
+    delete kidData[id];
+    if(kidOpen === id) kidOpen = null;
+    renderKids();
+    toast('Stop removed');
+  }
 });
 
 </script>
