@@ -1,0 +1,2379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TransitWatch — Detroit</title>
+<meta name="theme-color" content="#071736">
+<meta name="description" content="See what riders are reporting at your stop before you wait there.">
+<link rel="manifest" href="manifest.json">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&family=Archivo+Narrow:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  :root{
+    --ink:#071736;
+    --surface:#0D2A57;
+    --raised:#123A72;
+    --rail:#1E4E8F;
+    --paper:#EDF3FF;
+    --muted:#8EA6CC;
+    --signal:#F5C21B;
+    --safe:#2FD48A;
+    --warn:#F5A623;
+    --alert:#FF5C5C;
+    --pad:16px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    background:var(--ink);color:var(--paper);
+    font-family:'Archivo',system-ui,-apple-system,sans-serif;
+    font-size:15px;line-height:1.45;
+    -webkit-font-smoothing:antialiased;
+    overscroll-behavior:none;
+  }
+  button,input,select,textarea{font:inherit;color:inherit}
+  button{cursor:pointer;border:none;background:none}
+  :focus-visible{outline:2px solid var(--signal);outline-offset:2px}
+
+  /* ---- shell ---- */
+  #app{display:flex;flex-direction:column;height:100dvh}
+  header{
+    padding:calc(env(safe-area-inset-top) + 12px) var(--pad) 12px;
+    border-bottom:1px solid var(--rail);
+    display:flex;align-items:center;gap:12px;
+    background:var(--surface);
+  }
+  .mark{
+    font-family:'Archivo Narrow',sans-serif;font-weight:700;
+    font-size:19px;letter-spacing:.02em;
+  }
+  .mark span{color:var(--signal)}
+  .loc{margin-left:auto;font-size:12px;color:var(--muted);text-align:right;max-width:46%}
+
+  /* ---- score strip ---- */
+  .score{
+    display:flex;align-items:baseline;gap:12px;
+    padding:14px var(--pad);border-bottom:1px solid var(--rail);
+    background:var(--surface);
+  }
+  .score b{font-family:'Archivo Narrow',sans-serif;font-size:38px;font-weight:700;line-height:1}
+  .score .lbl{font-size:13px;color:var(--muted);flex:1}
+  .bar{height:4px;border-radius:2px;background:var(--rail);margin-top:6px;overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--safe);transition:width .4s ease}
+
+  main{flex:1;overflow:auto;-webkit-overflow-scrolling:touch}
+  .view{display:none;height:100%}
+  .view.on{display:block}
+  #map{height:100%;min-height:320px;background:var(--surface)}
+  .leaflet-tile-pane{filter:invert(1) hue-rotate(185deg) saturate(.75) brightness(.92) contrast(1.05)}
+
+  /* ---- lists ---- */
+  .list{padding:var(--pad);display:flex;flex-direction:column;gap:10px}
+  .card{
+    background:var(--surface);border:1px solid var(--rail);
+    border-left:4px solid var(--rail);border-radius:8px;padding:12px 14px;
+  }
+  .card.s1{border-left-color:var(--signal)}
+  .card.s2{border-left-color:var(--warn)}
+  .card.s3{border-left-color:var(--alert)}
+  .card h3{margin:0 0 2px;font-size:15px;font-weight:600}
+  .card p{margin:4px 0 0;font-size:14px;color:#BFD2EE}
+  .meta{font-size:12px;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .confirm{
+    margin-top:10px;padding:7px 12px;border-radius:999px;
+    background:var(--raised);border:1px solid var(--rail);
+    font-size:13px;font-weight:500;
+  }
+  .confirm[disabled]{opacity:.5;cursor:default}
+  .empty{padding:48px 24px;text-align:center;color:var(--muted)}
+  .empty strong{display:block;color:var(--paper);font-size:17px;margin-bottom:6px}
+
+  /* ---- form ---- */
+  form{padding:var(--pad);display:flex;flex-direction:column;gap:18px;padding-bottom:40px}
+  fieldset{border:none;padding:0;margin:0}
+  legend{font-size:13px;color:var(--muted);margin-bottom:8px;padding:0}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{
+    padding:9px 13px;border-radius:8px;background:var(--surface);
+    border:1px solid var(--rail);font-size:14px;
+  }
+  .chip[aria-pressed="true"]{background:var(--signal);color:var(--ink);border-color:var(--signal);font-weight:600}
+  .sev{display:flex;gap:8px}
+  .sev .chip{flex:1;text-align:center}
+  label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted)}
+  input[type=text],textarea{
+    background:var(--surface);border:1px solid var(--rail);border-radius:8px;
+    padding:11px 12px;color:var(--paper);width:100%;
+  }
+  textarea{resize:vertical;min-height:76px}
+  .row{display:flex;gap:10px}
+  .row>*{flex:1;min-width:0}
+  .submit{
+    background:var(--signal);color:var(--ink);font-weight:700;
+    padding:15px;border-radius:10px;font-size:16px;
+  }
+  .submit[disabled]{opacity:.55}
+  .note{font-size:12px;color:var(--muted)}
+
+  /* ---- tabs ---- */
+  nav{
+    display:flex;border-top:1px solid var(--rail);background:var(--surface);
+    padding-bottom:env(safe-area-inset-bottom);
+  }
+  nav button{
+    flex:1;padding:12px 4px 14px;font-size:12px;color:var(--muted);
+    display:flex;flex-direction:column;align-items:center;gap:4px;
+  }
+  nav button .g{font-size:19px;line-height:1}
+  nav button[aria-current="true"]{color:var(--signal)}
+
+  /* ---- alert banner ---- */
+  .alert{
+    display:none;padding:13px var(--pad);
+    background:var(--alert);color:#2B0609;
+    font-weight:600;font-size:14px;
+    align-items:center;gap:10px;
+  }
+  .alert.on{display:flex}
+  .alert.info{background:var(--signal);color:var(--ink)}
+  .alert .g{font-size:17px;flex-shrink:0}
+  .alert .x{margin-left:auto;font-size:20px;line-height:1;opacity:.6;padding:0 4px}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.72}}
+  .alert.danger{animation:pulse 1.6s ease-in-out 3}
+
+  .watchToggle{
+    font-size:11px;padding:5px 10px;border-radius:999px;
+    border:1px solid var(--rail);background:var(--raised);color:var(--muted);
+    white-space:nowrap;
+  }
+  .watchToggle[aria-pressed="true"]{color:var(--safe);border-color:var(--safe)}
+
+  .toast{
+    position:fixed;left:50%;bottom:86px;transform:translateX(-50%);
+    background:var(--raised);border:1px solid var(--rail);
+    padding:11px 18px;border-radius:999px;font-size:14px;
+    opacity:0;pointer-events:none;transition:opacity .2s;z-index:900;
+    max-width:88vw;text-align:center;
+  }
+  .toast.on{opacity:1}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+  /* ---- AI surfaces ---- */
+  .brief{padding:0 16px 14px;background:var(--surface);border-bottom:1px solid var(--rail)}
+  .brief-tag{display:inline-block;font-family:'Archivo Narrow',sans-serif;font-size:11px;
+    font-weight:700;letter-spacing:.11em;text-transform:uppercase;color:var(--signal)}
+  .brief p{margin:5px 0 0;font-size:14.5px;line-height:1.5;color:var(--paper)}
+  .brief.load p{color:var(--muted);font-style:italic}
+  .ai-btn{margin-top:9px;background:transparent;border:1px solid var(--signal);
+    color:var(--signal);border-radius:9px;padding:10px 15px;font:600 13.5px Inter,sans-serif;
+    cursor:pointer;width:100%}
+  .ai-btn.sm{width:auto;margin:0;padding:7px 13px;font-size:12.5px}
+  .ai-btn:disabled{opacity:.5;cursor:default}
+  .ai-note{margin:8px 0 0;font-size:13px;color:var(--safe);line-height:1.45}
+  .digest{padding:14px 16px;border-bottom:1px solid var(--rail)}
+  .digest-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .digest pre{margin:11px 0 0;white-space:pre-wrap;word-break:break-word;
+    font:14px/1.6 Inter,sans-serif;color:var(--paper)}
+
+  /* ---- help / resources ---- */
+  .help-filters{display:flex;gap:7px;overflow-x:auto;padding:13px 16px;
+    border-bottom:1px solid var(--rail);-webkit-overflow-scrolling:touch}
+  .help-filters::-webkit-scrollbar{display:none}
+  .help-filters .chip{white-space:nowrap;flex:none}
+  .res{display:flex;gap:12px;padding:14px 16px;border-bottom:1px solid var(--rail)}
+  .res-ic{font-size:21px;line-height:1.2;flex:none;width:26px;text-align:center}
+  .res-b{flex:1;min-width:0}
+  .res-n{font-weight:600;font-size:15px;margin:0 0 2px}
+  .res-m{font-size:13px;color:var(--muted);margin:0;line-height:1.45}
+  .res-d{font-size:12.5px;color:var(--signal);font-variant-numeric:tabular-nums;
+    white-space:nowrap;flex:none;align-self:flex-start}
+  .res-verified{display:inline-block;margin-left:6px;font-size:10.5px;font-weight:700;
+    letter-spacing:.06em;color:var(--safe);text-transform:uppercase;vertical-align:1px}
+  .res a{color:var(--paper);text-decoration:none}
+  .res a:active{opacity:.6}
+
+  /* ---- emergency distinction ---- */
+  .emerg{margin-top:12px;padding:13px 14px;border-radius:11px;
+    background:rgba(255,92,92,.11);border:1px solid var(--alert)}
+  .emerg strong{display:block;font-size:14.5px;color:var(--alert);margin-bottom:4px}
+  .emerg span{display:block;font-size:13px;line-height:1.5;color:var(--paper)}
+  .call911{display:inline-block;margin-top:10px;background:var(--alert);color:#fff;
+    text-decoration:none;border-radius:9px;padding:10px 18px;font-weight:700;font-size:14px}
+
+  /* ---- DPD layer toggle ---- */
+  #v-map{position:relative}
+  .maptog{position:absolute;left:12px;top:12px;z-index:500;
+    background:rgba(13,42,87,.94);border:1px solid var(--rail);color:var(--paper);
+    border-radius:9px;padding:9px 14px;font:600 13px Inter,sans-serif;cursor:pointer;
+    box-shadow:0 2px 10px rgba(0,0,0,.4)}
+  .maptog[aria-pressed="true"]{border-color:var(--alert);color:var(--alert)}
+  .maptog:disabled{opacity:.6}
+  .mapsrc{position:absolute;left:12px;right:12px;bottom:12px;z-index:500;margin:0;
+    background:rgba(7,23,54,.92);border-radius:8px;padding:8px 11px;
+    font-size:11.5px;line-height:1.45;color:var(--muted)}
+
+  /* ---- routes ---- */
+  .rt{padding:15px 16px;border-bottom:1px solid var(--rail);cursor:pointer}
+  .rt-h{display:flex;align-items:baseline;gap:10px}
+  .rt-n{font-size:14.5px;font-weight:600;margin:0;overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+  .rt-c{margin-left:auto;font-size:12.5px;color:var(--muted);
+    font-variant-numeric:tabular-nums;white-space:nowrap}
+  .rt-m{margin:5px 0 0;font-size:13.5px;color:var(--muted);line-height:1.45}
+  .rt-bad{color:var(--alert);font-weight:600}
+  .rt-bar{display:flex;height:4px;border-radius:2px;overflow:hidden;margin-top:9px;background:var(--rail)}
+  .rt-bar i{display:block}
+  .rt-bar .b3{background:var(--alert)} .rt-bar .b2{background:var(--warn)} .rt-bar .b1{background:var(--signal)}
+  .rt-back{background:transparent;border:0;color:var(--signal);font:600 14px Inter,sans-serif;
+    padding:14px 16px 0;cursor:pointer}
+  .rt-title{font-family:'Archivo Narrow',sans-serif;font-size:25px;font-weight:700;
+    margin:8px 16px 3px}
+  .rt-sub{margin:0 16px 14px;font-size:13.5px;color:var(--muted);line-height:1.5}
+  .stop{display:flex;gap:12px;padding:13px 16px;border-bottom:1px solid rgba(30,78,143,.5)}
+  .stop-b{flex:1;min-width:0}
+  .stop-n{font-weight:600;font-size:14.5px;margin:0 0 3px}
+  .stop-m{font-size:12.5px;color:var(--muted);margin:0}
+  .stop-c{font-variant-numeric:tabular-nums;font-size:13px;color:var(--signal);white-space:nowrap}
+
+  .rt-controls{padding:13px 16px 4px;border-bottom:1px solid var(--rail)}
+  .rt-controls .chips{display:flex;gap:7px;margin-bottom:10px}
+  #rtSearch{width:100%;background:var(--surface);border:1px solid var(--rail);
+    color:var(--paper);border-radius:10px;padding:12px;font-size:16px;font-family:Inter,sans-serif}
+  .rt-note{font-size:12px;color:var(--muted);line-height:1.45;margin:9px 0 10px}
+  .rt-badge{display:inline-block;background:var(--raised);color:#fff;border-radius:6px;
+    padding:3px 8px;font:700 12px 'Archivo Narrow',sans-serif;letter-spacing:.04em;
+    white-space:nowrap;flex:none}
+  .rt-badge.big{font-size:14px;padding:5px 11px}
+  .rt-score{margin-left:auto;font-family:'Archivo Narrow',sans-serif;font-size:21px;
+    font-weight:700;font-variant-numeric:tabular-nums;flex:none}
+  .s-safe{color:var(--safe)} .s-watch{color:var(--warn)} .s-alert{color:var(--alert)}
+  .rt-head{padding:12px 16px 14px;border-bottom:1px solid var(--rail)}
+  .rt-scorebig{font-family:'Archivo Narrow',sans-serif;font-size:40px;font-weight:700;
+    line-height:1;margin-top:8px}
+  .rt-scorebig small{font-size:14px;font-weight:600;color:var(--muted);margin-left:7px}
+  .stop-c{color:var(--signal);text-decoration:none;font-size:13px;font-weight:600;align-self:center}
+
+  /* ---- live bar ---- */
+  .livebar{display:flex;align-items:center;gap:8px;padding:8px 16px;
+    background:var(--ink);border-bottom:1px solid var(--rail);
+    font-size:12.5px;color:var(--muted)}
+  .livebar.flash{background:rgba(47,212,138,.13);color:var(--paper)}
+  .pulse{width:8px;height:8px;border-radius:50%;background:var(--safe);flex:none;
+    box-shadow:0 0 0 0 rgba(47,212,138,.7);animation:pl 2.4s ease-out infinite}
+  .pulse.off{background:var(--muted);animation:none;box-shadow:none}
+  @keyframes pl{
+    0%{box-shadow:0 0 0 0 rgba(47,212,138,.65)}
+    70%{box-shadow:0 0 0 7px rgba(47,212,138,0)}
+    100%{box-shadow:0 0 0 0 rgba(47,212,138,0)}
+  }
+  @media (prefers-reduced-motion:reduce){.pulse{animation:none}}
+
+  /* ---- live bus layer ---- */
+  .maptog.t2{top:58px}
+  .maptog.t2[aria-pressed="true"]{border-color:var(--safe);color:var(--safe)}
+  .bus{display:flex;align-items:center;justify-content:center;
+    width:26px;height:26px;border-radius:7px;background:var(--safe);color:#07301C;
+    font:700 10.5px 'Archivo Narrow',sans-serif;border:2px solid rgba(255,255,255,.85);
+    box-shadow:0 2px 7px rgba(0,0,0,.45)}
+
+  /* ---- weather ---- */
+  .wx{margin-left:auto;display:flex;align-items:center;gap:6px;
+    font-size:12.5px;color:var(--paper);white-space:nowrap}
+  .wx b{font-weight:600}
+  .wx .feels{color:var(--muted)}
+  .shelter{display:flex;align-items:center;gap:11px;flex-wrap:wrap;
+    padding:12px 16px;background:rgba(79,163,217,.12);
+    border-bottom:1px solid var(--rail);font-size:13.5px;line-height:1.45}
+  .shelter.hot{background:rgba(245,166,35,.13)}
+  .shelter.cold{background:rgba(79,163,217,.12)}
+  .shelter.wet{background:rgba(142,166,204,.14)}
+  .shelter button{background:transparent;border:1px solid var(--signal);color:var(--signal);
+    border-radius:8px;padding:8px 13px;font:600 12.5px Inter,sans-serif;
+    cursor:pointer;margin-left:auto;white-space:nowrap}
+
+  /* the hidden attribute must always win over display rules */
+  [hidden]{display:none !important}
+
+  /* ---- route intelligence ---- */
+  .s-none{color:var(--muted)}
+  .rt-facts{margin:8px 0 0;font-size:12.5px;color:var(--muted);line-height:1.5}
+  .rt-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--rail);
+    margin-top:12px;border-radius:10px;overflow:hidden}
+  .rt-stats div{background:var(--surface);padding:10px}
+  .rt-stats b{display:block;font-family:'Archivo Narrow',sans-serif;font-size:24px;line-height:1}
+  .rt-stats span{display:block;font-size:11px;color:var(--muted);margin-top:4px;line-height:1.3}
+  .rt-map{height:260px;background:var(--surface);border-bottom:1px solid var(--rail)}
+  .rt-legend{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0;padding:9px 16px;
+    font-size:11.5px;color:var(--muted);border-bottom:1px solid var(--rail)}
+  .rt-legend i{display:inline-block;width:10px;height:10px;border-radius:50%}
+  .lg-path{background:#F5C21B;border-radius:2px!important;height:4px!important;width:14px!important}
+  .lg-stop{background:#8EA6CC;width:6px!important;height:6px!important;margin-left:8px}
+  .lg-prob{background:#F5A623;margin-left:8px}
+  .rt-sub2{margin:0;padding:15px 16px 4px;font-family:'Archivo Narrow',sans-serif;font-size:12px;
+    letter-spacing:.11em;text-transform:uppercase;color:var(--signal)}
+  .pstop{display:flex;gap:12px;padding:13px 16px;border-bottom:1px solid rgba(30,78,143,.5)}
+  .pstop-rank{flex:none;width:24px;height:24px;border-radius:50%;background:var(--warn);color:#2B1A00;
+    display:flex;align-items:center;justify-content:center;font:700 12px Inter,sans-serif}
+  .pstop-b{flex:1;min-width:0}
+  .pstop-n{margin:0;font-weight:600;font-size:14.5px}
+  .pstop-d{font-weight:500;font-size:12px;color:var(--muted)}
+  .pstop-f{margin:5px 0 0;display:flex;gap:6px;flex-wrap:wrap}
+  .flag{font-size:11px;font-weight:600;padding:2px 7px;border-radius:5px;
+    background:rgba(255,92,92,.14);color:#FF9A9A}
+  .flag.hub{background:rgba(79,163,217,.18);color:#8CC8F0}
+  .pstop-m{margin:5px 0 0;font-size:13px;color:var(--muted);line-height:1.45}
+  .pstop-a{display:flex;gap:7px;margin-top:9px}
+  .pstop-a .ai-btn{margin:0}
+  .rt-head .rt-title{margin:8px 0 3px}
+  .rt-cov{margin:0;padding:14px 16px 22px;font-size:12px;color:var(--muted);line-height:1.55}
+
+  /* ---- live service (arrivals, on-time, cancellations, detours) ---- */
+  .lv{padding:4px 16px 14px;border-bottom:1px solid var(--rail)}
+  .lv .rt-sub2{padding:12px 0 6px;display:flex;align-items:center;gap:8px}
+  .lv-line{margin:0;font-size:14px;line-height:1.5}
+  .lv-line b{font-family:'Archivo Narrow',sans-serif;font-size:18px}
+  .lv-note{margin:6px 0 0;font-size:12px;color:var(--muted);line-height:1.5}
+  .st{display:inline-block;font-size:11px;font-weight:700;padding:2px 7px;border-radius:5px;white-space:nowrap;vertical-align:1px}
+  .st.on_time{background:rgba(47,212,138,.15);color:var(--safe)}
+  .st.late{background:rgba(245,166,35,.17);color:var(--warn)}
+  .st.early{background:rgba(79,163,217,.18);color:#8CC8F0}
+  .st.stopped,.st.canceled{background:rgba(255,92,92,.16);color:#FF9A9A}
+  .st.unrated{background:var(--raised);color:var(--muted)}
+  .lv-card{margin-top:10px;padding:10px 12px;border-radius:9px;font-size:13px;line-height:1.5;
+    background:rgba(245,166,35,.09);border-left:3px solid var(--warn)}
+  .lv-card.bad{background:rgba(255,92,92,.09);border-left-color:var(--alert)}
+  .lv-card b{display:block;font-size:13.5px;margin-bottom:2px}
+  .lv-card small{color:var(--muted)}
+  .bus-row{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid rgba(30,78,143,.5);font-size:13px}
+  .bus-row:first-of-type{border-top:0}
+  .bus-row .bid{flex:none;width:44px;color:var(--muted);font-size:11.5px;padding-top:2px}
+  .bus-row .bb{flex:1;min-width:0;line-height:1.45}
+  .bus-row .bb span{color:var(--muted)}
+  .arr{display:flex;align-items:center;gap:9px;padding:7px 0;border-top:1px solid rgba(30,78,143,.45);font-size:13px}
+  .arr:first-child{border-top:0}
+  .arr .min{flex:none;width:52px;font:700 17px 'Archivo Narrow',sans-serif;font-variant-numeric:tabular-nums}
+  .arr .min small{font:500 11px Inter,sans-serif;color:var(--muted);margin-left:2px}
+  .arr .to{flex:1;min-width:0;line-height:1.35}
+  .arr .to span{color:var(--muted);font-size:12px}
+  .arr.x .min,.arr.x .to{text-decoration:line-through;color:var(--muted)}
+  .dot-live{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--safe);margin-right:4px;vertical-align:1px}
+  .pstop-arr{margin-top:8px;padding:4px 10px;background:var(--surface);border-radius:8px}
+  .nb{padding:12px 16px 14px;border-bottom:1px solid var(--rail)}
+  .nb-h{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+  .nb-h .ai-btn{margin:0 0 0 auto}
+  .nb-stop{padding:9px 0 3px}
+  .nb-stop h4{margin:0 0 3px;font-size:14px;font-weight:600}
+  .nb-stop h4 span{font-weight:500;font-size:12px;color:var(--muted)}
+  .bus.late{background:var(--warn);color:#2B1A00}
+  .bus.early{background:#4FA3D9;color:#04213A}
+  .bus.stopped{background:var(--alert);color:#fff}
+  .bus.unrated,.bus.no_trip{background:#8EA6CC;color:#0B1F3F}
+  .pop-arr{min-width:220px;margin-top:4px}
+  .pop-arr .arr .to span,.pop-arr .arr .min small{color:#5B6B85}
+  .lv-legend{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;font-size:11.5px;color:var(--muted)}
+  /* ---- Kids: school bus stop safety ---- */
+  .kd-wrap{padding:var(--pad);display:flex;flex-direction:column;gap:12px;padding-bottom:40px}
+  .kd-intro{font-size:13.5px;color:var(--muted);line-height:1.5;margin:0}
+  .kd-card{background:var(--surface);border:1px solid var(--rail);border-left:4px solid var(--rail);
+    border-radius:8px;padding:12px 14px;margin-bottom:10px}
+  .kd-card.lv1{border-left-color:var(--safe)} .kd-card.lv2{border-left-color:var(--warn)} .kd-card.lv3{border-left-color:var(--alert)}
+  .kd-h{display:flex;align-items:baseline;gap:8px}
+  .kd-h h3{margin:0;font-size:16px;font-weight:600}
+  .kd-h .kd-times{margin-left:auto;font-size:12px;color:var(--muted)}
+  .kd-where{font-size:12.5px;color:var(--muted);margin:2px 0 0}
+  .kd-new{display:inline-block;background:var(--alert);color:#fff;border-radius:999px;
+    font-size:11.5px;font-weight:700;padding:2px 8px;margin-top:8px}
+  .kd-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--rail);
+    border-radius:6px;overflow:hidden;margin-top:10px}
+  .kd-stats div{background:var(--ink);padding:9px 8px}
+  .kd-stats b{display:block;font-family:'Archivo Narrow',sans-serif;font-size:23px;line-height:1}
+  .kd-stats span{font-size:11px;color:var(--muted);line-height:1.3;display:block;margin-top:3px}
+  .kd-sum{font-size:13.5px;margin:10px 0 0;line-height:1.5;color:#BFD2EE}
+  .kd-acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+  .kd-detail{margin-top:10px;border-top:1px solid var(--rail);padding-top:10px}
+  .kd-detail h4{margin:10px 0 4px;font-size:12.5px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+  .kd-row{font-size:13px;padding:6px 0;border-bottom:1px solid rgba(30,78,143,.5);display:flex;gap:8px}
+  .kd-row .t{margin-left:auto;color:var(--muted);white-space:nowrap;font-size:12px}
+  .kd-row.fresh{color:var(--paper);font-weight:600}
+  .kd-map{height:200px;border-radius:8px;margin-top:8px;background:var(--ink)}
+  .kd-src{font-size:11.5px;color:var(--muted);margin:10px 0 0;line-height:1.45}
+  .kd-form{background:var(--surface);border:1px solid var(--rail);border-radius:8px;padding:14px;
+    display:flex;flex-direction:column;gap:12px}
+  .kd-form h3{margin:0;font-size:16px}
+  .kd-form input[type=time]{background:var(--ink);border:1px solid var(--rail);border-radius:8px;
+    padding:10px 12px;color:var(--paper);width:100%}
+  .kd-form input[type=text]{background:var(--ink)}
+  .kd-search{display:flex;gap:8px}
+  .kd-search input{flex:1}
+  .kd-pickmap{height:220px;border-radius:8px;background:var(--ink)}
+  .kd-form[hidden]{display:none}
+  .kd-hint{font-size:12px;color:var(--muted);margin:0}
+  .kd-del{color:var(--alert)!important;border-color:var(--alert)!important}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="mark">TRANSIT<span>WATCH</span></div>
+    <div class="loc" id="locLabel">Finding you…</div>
+    <button class="watchToggle" id="watchBtn" aria-pressed="true">Alerts on</button>
+  </header>
+
+  <div class="livebar" id="liveBar">
+    <span class="pulse" id="pulse"></span>
+    <span id="liveTxt">Connecting…</span>
+    <span class="wx" id="wx" hidden></span>
+  </div>
+
+  <div class="shelter" id="shelter" hidden>
+    <span id="shelterTxt"></span>
+    <button type="button" id="shelterBtn">Find somewhere indoors</button>
+  </div>
+
+  <div class="alert" id="alertBar" role="status" aria-live="polite">
+    <span class="g">🚨</span>
+    <span id="alertMsg"></span>
+    <button class="x" id="alertClose" aria-label="Dismiss alert">×</button>
+  </div>
+
+  <div class="score">
+    <b id="scoreNum">—</b>
+    <div class="lbl">
+      <div id="scoreText">Checking conditions around you</div>
+      <div class="bar"><i id="scoreBar" style="width:0%"></i></div>
+    </div>
+  </div>
+
+  <div class="brief" id="brief" hidden>
+    <span class="brief-tag">What riders are reporting</span>
+    <p id="briefText"></p>
+  </div>
+
+  <main>
+    <section class="view on" id="v-map">
+      <div id="map"></div>
+      <button type="button" class="maptog" id="dpdBtn" aria-pressed="false">Reported incidents</button>
+      <button type="button" class="maptog t2" id="busBtn" aria-pressed="false">Live buses</button>
+      <p class="mapsrc" id="dpdSrc" hidden>Detroit Police Department records, past 90 days. Counts only — not a rating of any area.</p>
+    </section>
+
+    <section class="view" id="v-near">
+      <div class="nb" id="nearBuses">
+        <div class="nb-h">
+          <span class="brief-tag">Next buses near you</span>
+          <button type="button" class="ai-btn sm" id="nbRefresh">Refresh</button>
+        </div>
+        <div id="nbList"><div class="empty">Finding stops near you…</div></div>
+      </div>
+      <div class="digest">
+        <div class="digest-head">
+          <span class="brief-tag">Agency briefing</span>
+          <button type="button" class="ai-btn sm" id="digestBtn">Generate</button>
+        </div>
+        <pre id="digestText" hidden></pre>
+      </div>
+      <div class="list" id="nearList">
+        <div class="empty">Loading reports…</div>
+      </div>
+    </section>
+
+    <section class="view" id="v-report">
+      <form id="reportForm">
+        <fieldset>
+          <legend>Describe it in your own words</legend>
+          <textarea id="plain" maxlength="400" placeholder="Couple guys were arguing by the shelter and the light's been out all week."></textarea>
+          <button type="button" class="ai-btn" id="plainBtn">Fill this in for me</button>
+          <p class="ai-note" id="plainNote" hidden></p>
+        </fieldset>
+
+        <fieldset>
+          <legend>What happened?</legend>
+          <div class="chips" id="catChips"></div>
+        </fieldset>
+
+        <fieldset>
+          <legend>How serious</legend>
+          <div class="sev chips" id="sevChips">
+            <button type="button" class="chip" data-sev="1">Minor</button>
+            <button type="button" class="chip" data-sev="2" aria-pressed="true">Concerning</button>
+            <button type="button" class="chip" data-sev="3">Dangerous</button>
+          </div>
+          <div class="emerg" id="emerg" hidden>
+            <strong>In danger right now? Call 911.</strong>
+            <span>TransitWatch does not contact police or emergency services. Reports here go to other riders and to the transit agency.</span>
+            <a class="call911" href="tel:911">Call 911</a>
+          </div>
+        </fieldset>
+
+        <label class="f">Add detail
+          <textarea id="desc" maxlength="400" placeholder="Two people arguing at the shelter, no lighting on that side."></textarea>
+        </label>
+
+        <div class="row">
+          <label class="f">Route
+            <input type="text" id="route" placeholder="SMART 560" maxlength="40">
+          </label>
+          <label class="f">Stop
+            <input type="text" id="stop" placeholder="Gratiot & 8 Mile" maxlength="80">
+          </label>
+        </div>
+        <button type="button" class="ai-btn" id="stopBtn">Use the stop I'm standing at</button>
+        <p class="ai-note" id="stopNote" hidden></p>
+
+        <button type="submit" class="submit" id="submitBtn">Post report</button>
+        <p class="note" id="pinNote">Pinned to your current location. No account, no name attached. TransitWatch is not an emergency service — call 911 for anything urgent.</p>
+      </form>
+    </section>
+    <section class="view" id="v-help">
+      <div class="help-filters" id="helpFilters"></div>
+      <div class="list" id="helpList">
+        <div class="empty">Finding places near you…</div>
+      </div>
+    </section>
+    <section class="view" id="v-routes">
+      <div id="routeList"><div class="empty">Loading routes…</div></div>
+    </section>
+    <section class="view" id="v-kids">
+      <div class="kd-wrap" id="kidsWrap">
+        <p class="kd-intro">Save your child's school bus stop to see police-reported incidents and rider reports around it, with a closer look at the hours they're actually standing there.</p>
+        <div id="kidList"></div>
+        <button type="button" class="submit" id="kidAddBtn">+ Add a bus stop</button>
+        <form class="kd-form" id="kidForm" hidden>
+          <h3>Add a bus stop</h3>
+          <label class="f">Child's first name or nickname
+            <input type="text" id="kidName" maxlength="30" placeholder="Jaylen">
+          </label>
+          <label class="f">Where's the stop?
+            <div class="kd-search">
+              <input type="text" id="kidAddr" maxlength="120" placeholder="Gratiot &amp; 8 Mile, or a street address">
+              <button type="button" class="ai-btn sm" id="kidFind">Find</button>
+            </div>
+          </label>
+          <button type="button" class="ai-btn" id="kidHere" style="margin-top:0">I'm at the stop now</button>
+          <div class="kd-pickmap" id="kidPickMap"></div>
+          <p class="kd-hint" id="kidPickNote">Search or use your location, then drag the pin to the exact corner.</p>
+          <div class="row">
+            <label class="f">Morning pickup
+              <input type="time" id="kidAm" value="07:15">
+            </label>
+            <label class="f">Afternoon drop-off
+              <input type="time" id="kidPm" value="15:30">
+            </label>
+          </div>
+          <button type="submit" class="submit" id="kidSave">Save stop</button>
+          <button type="button" class="ai-btn" id="kidCancel" style="margin-top:0">Cancel</button>
+          <p class="note">Saved only on this phone. Nothing about your child is sent to TransitWatch.</p>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <nav>
+    <button data-view="map" aria-current="true"><span class="g">🗺</span>Map</button>
+    <button data-view="report"><span class="g">✚</span>Report</button>
+    <button data-view="near"><span class="g">☰</span>Nearby</button>
+    <button data-view="routes"><span class="g">⑂</span>Routes</button>
+    <button data-view="kids"><span class="g">🎒</span>Kids</button>
+    <button data-view="help"><span class="g">✚</span>Help</button>
+  </nav>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+/* ------------------------------------------------------------------ */
+const SUPABASE_URL = 'https://cqopycrohvojllarltsv.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_VcVKFhjZfPboTs32fF13ag_fz7bs8PR';
+const DEFAULT_POS  = { lat: 42.3314, lng: -83.0458 };   // Downtown Detroit
+/* ------------------------------------------------------------------ */
+
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const CATEGORIES = [
+  { id:'harassment',          label:'Harassment' },
+  { id:'theft',               label:'Theft' },
+  { id:'assault',             label:'Assault' },
+  { id:'suspicious_activity', label:'Suspicious activity' },
+  { id:'vandalism',           label:'Vandalism' },
+  { id:'poor_lighting',       label:'No lighting' },
+  { id:'no_show_bus',         label:'Bus never came' },
+  { id:'delay',               label:'Long delay' },
+  { id:'other',               label:'Something else' },
+];
+const CAT_LABEL = Object.fromEntries(CATEGORIES.map(c => [c.id, c.label]));
+
+/* device identity — anonymous, local only */
+function deviceToken(){
+  let t = localStorage.getItem('tw_token');
+  if(!t){ t = crypto.randomUUID(); localStorage.setItem('tw_token', t); }
+  return t;
+}
+function confirmedLocally(){
+  try { return JSON.parse(localStorage.getItem('tw_confirmed') || '[]'); }
+  catch { return []; }
+}
+function markConfirmed(id){
+  const s = confirmedLocally(); s.push(id);
+  localStorage.setItem('tw_confirmed', JSON.stringify(s));
+}
+
+let pos = { ...DEFAULT_POS }, haveFix = false;
+let map, layer, meMarker;
+let selectedCat = null, selectedSev = 2;
+
+/* alert state */
+const DANGER_BELOW   = 50;      // score at or under this triggers a warning
+const CAUTION_BELOW  = 72;      // softer heads-up
+const RESCORE_METRES = 75;      // move this far before recalculating
+const ALERT_COOLDOWN = 4 * 60000;  // don't repeat the same warning for 4 min
+const NEARBY_METRES  = 800;     // a new report this close is worth a banner
+let watchOn      = localStorage.getItem('tw_alerts') !== 'off';
+let watchId      = null;
+let lastScoredAt = null;        // {lat,lng} of last score check
+let lastAlertKey = null, lastAlertTime = 0;
+
+/* ---------------- toast ---------------- */
+let toastTimer;
+function toast(msg){
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('on'), 2600);
+}
+
+/* ---------------- time ---------------- */
+function ago(iso){
+  const m = Math.floor((Date.now() - new Date(iso)) / 60000);
+  if(m < 1)    return 'just now';
+  if(m < 60)   return m + 'm ago';
+  if(m < 1440) return Math.floor(m/60) + 'h ago';
+  return Math.floor(m/1440) + 'd ago';
+}
+
+/* ---------------- distance ---------------- */
+function metresBetween(a, b){
+  const R = 6371000, toRad = d => d * Math.PI / 180;
+  const dLat = toRad(b.lat - a.lat), dLng = toRad(b.lng - a.lng);
+  const h = Math.sin(dLat/2)**2 +
+            Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng/2)**2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/* ---------------- alerts ---------------- */
+function showAlert(msg, kind, key){
+  if(!watchOn) return;
+  const now = Date.now();
+  if(key && key === lastAlertKey && now - lastAlertTime < ALERT_COOLDOWN) return;
+  lastAlertKey = key || null;
+  lastAlertTime = now;
+
+  const bar = document.getElementById('alertBar');
+  document.getElementById('alertMsg').textContent = msg;
+  bar.className = 'alert on ' + (kind === 'danger' ? 'danger' : 'info');
+  if(kind === 'danger' && navigator.vibrate) navigator.vibrate([200, 90, 200]);
+  else if(navigator.vibrate) navigator.vibrate(60);
+}
+function hideAlert(){
+  document.getElementById('alertBar').className = 'alert';
+}
+document.getElementById('alertClose').addEventListener('click', hideAlert);
+
+document.getElementById('watchBtn').addEventListener('click', () => {
+  watchOn = !watchOn;
+  localStorage.setItem('tw_alerts', watchOn ? 'on' : 'off');
+  const b = document.getElementById('watchBtn');
+  b.setAttribute('aria-pressed', String(watchOn));
+  b.textContent = watchOn ? 'Alerts on' : 'Alerts off';
+  if(watchOn){ startWatching(); toast('Alerts on. You will be warned as you move.'); }
+  else { stopWatching(); hideAlert(); toast('Alerts off'); }
+});
+
+/* ---------------- map ---------------- */
+function initMap(){
+  map = L.map('map', { zoomControl:false, attributionControl:true })
+         .setView([pos.lat, pos.lng], 14);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution:'© OpenStreetMap contributors', maxZoom:19
+  }).addTo(map);
+  L.control.zoom({ position:'bottomleft' }).addTo(map);
+  layer = L.layerGroup().addTo(map);
+}
+
+function pinColor(sev, iso){
+  const days = (Date.now() - new Date(iso)) / 86400000;
+  const base = sev >= 3 ? '#FF5C5C' : sev === 2 ? '#F5A623' : '#F5C21B';
+  return days > 14 ? base + '80' : base;
+}
+
+function drawPins(rows){
+  if(!layer) return;
+  layer.clearLayers();
+  rows.forEach(r => {
+    L.circleMarker([r.lat, r.lng], {
+      radius: 7 + Math.min(r.confirm_count, 5),
+      color: pinColor(r.severity, r.created_at),
+      fillColor: pinColor(r.severity, r.created_at),
+      fillOpacity: .55, weight: 2
+    }).addTo(layer).bindPopup(
+      `<b>${CAT_LABEL[r.category] || r.category}</b><br>` +
+      `${r.stop_name ? r.stop_name + '<br>' : ''}` +
+      `<small>${ago(r.created_at)} · ${r.confirm_count} confirmed</small>`
+    );
+  });
+  if(meMarker) meMarker.remove();
+  meMarker = L.circleMarker([pos.lat, pos.lng], {
+    radius:6, color:'#2FD48A', fillColor:'#2FD48A', fillOpacity:1, weight:3
+  }).addTo(map).bindPopup('You');
+}
+
+/* ---------------- data ---------------- */
+async function loadReports(){
+  const { data, error } = await db.rpc('nearby_reports', {
+    in_lat: pos.lat, in_lng: pos.lng, radius_km: 5, max_age_days: 30
+  });
+  if(error){ toast('Could not load reports'); console.error(error); return; }
+  drawPins(data || []);
+  renderList(data || []);
+  if(typeof markSynced === 'function') markSynced(false);
+}
+
+async function loadScore(){
+  const { data, error } = await db.rpc('safety_score', {
+    in_lat: pos.lat, in_lng: pos.lng, radius_km: 0.5
+  });
+  if(error || !data || !data.length) return;
+  const { score, report_count } = data[0];
+  document.getElementById('scoreNum').textContent = score;
+  document.getElementById('scoreBar').style.width = score + '%';
+  document.getElementById('scoreBar').style.background =
+    score >= 75 ? 'var(--safe)' : score >= 45 ? 'var(--signal)' : 'var(--alert)';
+  document.getElementById('scoreText').textContent =
+    report_count === 0
+      ? 'Nothing reported within a half kilometre in the last 30 days'
+      : `${report_count} report${report_count === 1 ? '' : 's'} within a half kilometre this month`;
+
+  /* AI briefing — only worth running when there is something to summarise */
+  if(report_count > 0) loadBrief(pos.lat, pos.lng);
+  else { document.getElementById('brief').hidden = true; briefKey = null; }
+
+  /* warn on entering a rough stretch */
+  if(!haveFix) return;
+  const zone = `${pos.lat.toFixed(3)},${pos.lng.toFixed(3)}`;
+  if(score <= DANGER_BELOW){
+    showAlert(
+      `Heads up — ${report_count} recent report${report_count === 1 ? '' : 's'} right around you. Consider waiting at a busier stop.`,
+      'danger', 'danger:' + zone);
+  } else if(score <= CAUTION_BELOW){
+    showAlert(
+      `${report_count} report${report_count === 1 ? '' : 's'} near this stop in the last month.`,
+      'info', 'caution:' + zone);
+  } else {
+    hideAlert();
+  }
+}
+
+function renderList(rows){
+  const el = document.getElementById('nearList');
+  if(!rows.length){
+    el.innerHTML = `<div class="empty"><strong>Nothing reported nearby</strong>
+      Be the first rider to flag something at your stop.</div>`;
+    return;
+  }
+  const done = confirmedLocally();
+  el.innerHTML = rows.map(r => `
+    <article class="card s${r.severity}">
+      <h3>${CAT_LABEL[r.category] || r.category}</h3>
+      ${r.description ? `<p>${escapeHtml(r.description)}</p>` : ''}
+      <div class="meta">
+        <span>${ago(r.created_at)}</span>
+        ${r.stop_name ? `<span>${escapeHtml(r.stop_name)}</span>` : ''}
+        ${r.route ? `<span>${escapeHtml(r.route)}</span>` : ''}
+        <span>${r.distance_km < 1
+          ? Math.round(r.distance_km * 1000) + ' m away'
+          : r.distance_km.toFixed(1) + ' km away'}</span>
+        <span>${r.confirm_count} confirmed</span>
+      </div>
+      <button class="confirm" data-id="${r.id}" ${done.includes(r.id) ? 'disabled' : ''}>
+        ${done.includes(r.id) ? 'You confirmed this' : 'Still happening'}
+      </button>
+    </article>`).join('');
+}
+
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, c =>
+    ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+/* ---------------- confirm ---------------- */
+document.getElementById('nearList').addEventListener('click', async e => {
+  const btn = e.target.closest('.confirm');
+  if(!btn || btn.disabled) return;
+  btn.disabled = true; btn.textContent = 'Confirming…';
+  const { error } = await db.from('report_confirmations')
+    .insert({ report_id: btn.dataset.id, confirmer_token: deviceToken() });
+  if(error && error.code !== '23505'){
+    btn.disabled = false; btn.textContent = 'Still happening';
+    toast('Could not confirm — try again');
+    return;
+  }
+  markConfirmed(btn.dataset.id);
+  btn.textContent = 'You confirmed this';
+  toast('Confirmed');
+  loadScore();
+});
+
+/* ---------------- form ---------------- */
+function buildChips(){
+  document.getElementById('catChips').innerHTML = CATEGORIES.map(c =>
+    `<button type="button" class="chip" data-cat="${c.id}" aria-pressed="false">${c.label}</button>`
+  ).join('');
+}
+document.getElementById('catChips').addEventListener('click', e => {
+  const b = e.target.closest('[data-cat]'); if(!b) return;
+  document.querySelectorAll('#catChips .chip').forEach(c => c.setAttribute('aria-pressed','false'));
+  b.setAttribute('aria-pressed','true');
+  selectedCat = b.dataset.cat;
+});
+function syncEmerg(){
+  document.getElementById('emerg').hidden = selectedSev !== 3;
+}
+document.getElementById('sevChips').addEventListener('click', e => {
+  const b = e.target.closest('[data-sev]'); if(!b) return;
+  document.querySelectorAll('#sevChips .chip').forEach(c => c.setAttribute('aria-pressed','false'));
+  b.setAttribute('aria-pressed','true');
+  selectedSev = Number(b.dataset.sev);
+  syncEmerg();
+});
+
+document.getElementById('reportForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  if(!selectedCat){ toast('Pick what happened first'); return; }
+  const btn = document.getElementById('submitBtn');
+  btn.disabled = true; btn.textContent = 'Posting…';
+
+  const { error } = await db.from('reports').insert({
+    category: selectedCat,
+    severity: selectedSev,
+    description: document.getElementById('desc').value.trim() || null,
+    lat: (reportAt || pos).lat, lng: (reportAt || pos).lng,
+    route: document.getElementById('route').value.trim() || null,
+    stop_name: document.getElementById('stop').value.trim() || null,
+    reporter_token: deviceToken()
+  });
+
+  btn.disabled = false; btn.textContent = 'Post report';
+  if(error){ console.error(error); toast('Report did not post — try again'); return; }
+
+  e.target.reset();
+  if(reportAt){
+    reportAt = null; routeRows = null;       // route scores change with this report
+    document.getElementById('pinNote').textContent = haveFix
+      ? 'Pinned to your current location. No account, no name attached. TransitWatch is not an emergency service — call 911 for anything urgent.'
+      : 'Location is off, so this pins to downtown Detroit. Turn location on for accurate reports.';
+  }
+  document.querySelectorAll('#catChips .chip').forEach(c => c.setAttribute('aria-pressed','false'));
+  selectedCat = null;
+  toast('Posted. Other riders can see it now.');
+  switchView('near');
+  await Promise.all([loadReports(), loadScore()]);
+});
+
+/* ---------------- views ---------------- */
+function switchView(name){
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('on'));
+  document.getElementById('v-' + name).classList.add('on');
+  document.querySelectorAll('nav button').forEach(b =>
+    b.setAttribute('aria-current', String(b.dataset.view === name)));
+  if(name === 'map' && map) setTimeout(() => map.invalidateSize(), 60);
+  if(name === 'help') loadResources();
+  if(name === 'routes') loadRoutes();
+  if(name === 'near') loadNearBuses();
+  if(name === 'kids') loadKids();
+}
+document.querySelector('nav').addEventListener('click', e => {
+  const b = e.target.closest('[data-view]'); if(b) switchView(b.dataset.view);
+});
+
+/* ---------------- location ---------------- */
+function locate(){
+  if(!navigator.geolocation){ afterFix('Location off — showing downtown'); return; }
+  navigator.geolocation.getCurrentPosition(
+    p => {
+      applyPosition(p, true);
+      afterFix(`${pos.lat.toFixed(3)}, ${pos.lng.toFixed(3)}`);
+      if(watchOn) startWatching();
+    },
+    () => afterFix('Location off — showing downtown'),
+    { enableHighAccuracy:true, timeout:8000, maximumAge:60000 }
+  );
+}
+
+function applyPosition(p, recentre){
+  pos = { lat: p.coords.latitude, lng: p.coords.longitude };
+  haveFix = true;
+  if(map && recentre) map.setView([pos.lat, pos.lng], 15);
+  document.getElementById('locLabel').textContent =
+    `${pos.lat.toFixed(3)}, ${pos.lng.toFixed(3)}`;
+}
+
+/* continuous watch — rescoring only after real movement, to spare the battery */
+function startWatching(){
+  if(watchId !== null || !navigator.geolocation) return;
+  watchId = navigator.geolocation.watchPosition(
+    p => {
+      applyPosition(p, false);
+      if(meMarker) meMarker.setLatLng([pos.lat, pos.lng]);
+      if(!lastScoredAt || metresBetween(lastScoredAt, pos) >= RESCORE_METRES){
+        lastScoredAt = { ...pos };
+        loadScore();
+        loadReports();
+      }
+    },
+    err => console.warn('watch failed', err),
+    { enableHighAccuracy:true, maximumAge:15000, timeout:20000 }
+  );
+}
+function stopWatching(){
+  if(watchId !== null){ navigator.geolocation.clearWatch(watchId); watchId = null; }
+}
+
+/* stop burning GPS while the app is backgrounded */
+document.addEventListener('visibilitychange', () => {
+  if(document.hidden) stopWatching();
+  else if(watchOn && haveFix){ startWatching(); loadScore(); }
+});
+function afterFix(label){
+  document.getElementById('locLabel').textContent = label;
+  document.getElementById('pinNote').textContent = haveFix
+    ? 'Pinned to your current location. No account, no name attached. TransitWatch is not an emergency service — call 911 for anything urgent.'
+    : 'Location is off, so this pins to downtown Detroit. Turn location on for accurate reports.';
+  loadReports(); loadScore(); loadWeather();
+}
+
+/* ---------------- live updates ---------------- */
+let lastSync = 0, liveOk = false;
+
+function markSynced(flash){
+  lastSync = Date.now();
+  liveOk = true;
+  if(flash){
+    const bar = document.getElementById('liveBar');
+    bar.classList.add('flash');
+    setTimeout(() => bar.classList.remove('flash'), 1800);
+  }
+  paintLive();
+}
+
+function paintLive(){
+  const txt = document.getElementById('liveTxt');
+  const dot = document.getElementById('pulse');
+  if(!txt) return;
+  if(!liveOk){ txt.textContent = 'Connecting…'; dot.classList.add('off'); return; }
+  dot.classList.remove('off');
+  const s = Math.round((Date.now() - lastSync) / 1000);
+  const when = s < 5 ? 'just now' : s < 60 ? s + 's ago' : Math.round(s/60) + 'm ago';
+  txt.textContent = 'Live · updated ' + when;
+}
+setInterval(paintLive, 5000);
+
+/* one subscription drives every view */
+db.channel('reports-live')
+  .on('postgres_changes', { event:'*', schema:'public', table:'reports' }, payload => {
+    const r = payload.new || payload.old;
+
+    loadReports(); loadScore();
+    routeRows = null;                       // route scores are now stale
+    if(document.getElementById('v-routes').classList.contains('on')) loadRoutes();
+    markSynced(payload.eventType === 'INSERT');
+
+    if(payload.eventType !== 'INSERT' || !r || !haveFix) return;
+    const d = metresBetween(pos, { lat:r.lat, lng:r.lng });
+    if(d > NEARBY_METRES) return;
+    const how = d < 1000 ? Math.round(d / 10) * 10 + ' m' : (d/1000).toFixed(1) + ' km';
+    showAlert(
+      `New report ${how} away: ${CAT_LABEL[r.category] || r.category}`,
+      r.severity >= 3 ? 'danger' : 'info',
+      'new:' + r.id
+    );
+  })
+  .on('postgres_changes', { event:'INSERT', schema:'public', table:'report_confirmations' }, () => {
+    loadReports(); routeRows = null;
+    if(document.getElementById('v-routes').classList.contains('on')) loadRoutes();
+    markSynced(false);
+  })
+  .subscribe(status => {
+    if(status === 'SUBSCRIBED') markSynced(false);
+    if(status === 'CHANNEL_ERROR' || status === 'TIMED_OUT'){
+      liveOk = false; paintLive();
+    }
+  });
+
+/* ---------------- boot ---------------- */
+const wb = document.getElementById('watchBtn');
+wb.setAttribute('aria-pressed', String(watchOn));
+wb.textContent = watchOn ? 'Alerts on' : 'Alerts off';
+
+buildChips();
+initMap();
+locate();
+
+/* ================= AI (tw-ai edge function) ================= */
+const AI_URL = SUPABASE_URL + '/functions/v1/tw-ai';
+
+async function ai(payload){
+  const r = await fetch(AI_URL, {
+    method:'POST',
+    headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + SUPABASE_KEY },
+    body: JSON.stringify(payload)
+  });
+  const data = await r.json();
+  if(!r.ok || data.error) throw new Error(data.error || ('HTTP ' + r.status));
+  return data;
+}
+
+/* 1. stop briefing under the score */
+let briefKey = null;
+async function loadBrief(lat, lng){
+  const key = lat.toFixed(3) + ',' + lng.toFixed(3);
+  if(key === briefKey) return;
+  briefKey = key;
+
+  const box = document.getElementById('brief');
+  const txt = document.getElementById('briefText');
+  box.hidden = false; box.classList.add('load');
+  txt.textContent = 'Reading recent reports…';
+
+  try{
+    const d = await ai({ action:'brief', lat, lng });
+    box.classList.remove('load');
+    txt.textContent = d.text;
+  }catch(e){
+    console.error('brief', e);
+    box.hidden = true;
+    briefKey = null;
+  }
+}
+
+/* 2. agency digest */
+document.getElementById('digestBtn').addEventListener('click', async e => {
+  const btn = e.currentTarget;
+  const out = document.getElementById('digestText');
+  btn.disabled = true; btn.textContent = 'Working…';
+  out.hidden = false; out.textContent = 'Clustering reports…';
+  try{
+    const d = await ai({ action:'digest', days:30 });
+    out.textContent = d.text;
+    btn.textContent = 'Regenerate';
+  }catch(err){
+    console.error('digest', err);
+    out.textContent = 'Could not generate the briefing. Try again.';
+    btn.textContent = 'Generate';
+  }
+  btn.disabled = false;
+});
+
+/* 3. plain-language intake */
+document.getElementById('plainBtn').addEventListener('click', async e => {
+  const btn = e.currentTarget;
+  const text = document.getElementById('plain').value.trim();
+  const note = document.getElementById('plainNote');
+  if(text.length < 3){ toast('Describe what happened first'); return; }
+
+  btn.disabled = true; btn.textContent = 'Reading…';
+  try{
+    const d = await ai({ action:'classify', text });
+
+    document.querySelectorAll('#catChips .chip').forEach(c =>
+      c.setAttribute('aria-pressed', String(c.dataset.cat === d.category)));
+    selectedCat = d.category;
+
+    document.querySelectorAll('#sevChips .chip').forEach(c =>
+      c.setAttribute('aria-pressed', String(Number(c.dataset.sev) === d.severity)));
+    selectedSev = d.severity;
+    syncEmerg();
+
+    const desc = document.getElementById('desc');
+    if(!desc.value.trim()) desc.value = text;
+
+    const cat = CATEGORIES.find(c => c.id === d.category);
+    const sevWord = ['', 'Minor', 'Concerning', 'Dangerous'][d.severity];
+    note.style.color = 'var(--safe)';
+    note.hidden = false;
+    note.textContent = 'Set to ' + (cat ? cat.label : d.category) +
+      ', ' + sevWord + '. Change anything that looks wrong.';
+    btn.textContent = 'Read it again';
+  }catch(err){
+    console.error('classify', err);
+    note.hidden = false;
+    note.style.color = 'var(--alert)';
+    note.textContent = 'Could not read that — pick the category yourself below.';
+    btn.textContent = 'Fill this in for me';
+  }
+  btn.disabled = false;
+});
+
+
+/* ================= Nearby help / resources =================
+   Google Places (pharmacy, food, libraries) + OSM (restrooms, water),
+   both fetched server-side through tw-ai. Curated Detroit anchors on top. */
+
+const RES_KINDS = [
+  { id:'all',      label:'All',       icon:'📍' },
+  { id:'pharmacy', label:'Pharmacy',  icon:'💊' },
+  { id:'food',     label:'Food',      icon:'🍲' },
+  { id:'restroom', label:'Restroom',  icon:'🚻' },
+  { id:'water',    label:'Water',     icon:'🚰' },
+  { id:'indoors',  label:'Indoors',   icon:'🏛' },
+];
+
+const CURATED = [
+  { kind:'indoors', name:'Detroit Public Library — Main Branch',
+    lat:42.3585, lng:-83.0713, note:'Restrooms, water, seating, free wifi',
+    hours:'Check branch hours', checked:'2026-09' },
+  { kind:'indoors', name:'Rosa Parks Transit Center',
+    lat:42.3320, lng:-83.0522, note:'Indoor waiting, restrooms, staffed',
+    hours:'Daily, early to late', checked:'2026-09' },
+  { kind:'food', name:'Capuchin Soup Kitchen — Conner',
+    lat:42.3919, lng:-82.9887, note:'Hot meals, no ID required',
+    hours:'Meal times vary — call ahead', checked:'2026-09' },
+];
+
+let resKind = 'all', resCache = null, resCacheKey = null, resProblems = [];
+
+function metres(aLat,aLng,bLat,bLng){
+  const R=6371000,t=Math.PI/180;
+  const dLat=(bLat-aLat)*t,dLng=(bLng-aLng)*t;
+  const x=Math.sin(dLat/2)**2+Math.cos(aLat*t)*Math.cos(bLat*t)*Math.sin(dLng/2)**2;
+  return Math.round(2*R*Math.asin(Math.sqrt(x)));
+}
+function walkTime(m){ const min=Math.round(m/80); return (min<1?1:min)+' min'; }
+
+async function loadResources(){
+  const el = document.getElementById('helpList');
+  if(!pos){ el.innerHTML = '<div class="empty">Turn on location to find places near you.</div>'; return; }
+
+  const key = pos.lat.toFixed(3)+','+pos.lng.toFixed(3);
+  if(resCacheKey !== key){
+    el.innerHTML = '<div class="empty">Finding places near you…</div>';
+    try{
+      const d = await ai({ action:'resources', lat:pos.lat, lng:pos.lng });
+      resProblems = d.problems || [];
+      const near = CURATED.filter(c => metres(pos.lat,pos.lng,c.lat,c.lng) <= 4000);
+      const names = new Set(near.map(c => c.name.toLowerCase()));
+      resCache = [
+        ...near.map(c => ({...c, curated:true})),
+        ...(d.places || []).filter(p => !names.has((p.name||'').toLowerCase()))
+      ];
+      resCacheKey = key;
+    }catch(e){
+      console.error('resources', e);
+      el.innerHTML = '<div class="empty">Could not reach the places service.<br>'
+        + 'Check your connection and try the tab again.</div>';
+      return;
+    }
+  }
+  renderResources();
+}
+
+function renderResources(){
+  const el = document.getElementById('helpList');
+  const all = (resCache || []).map(r => ({...r, m: metres(pos.lat,pos.lng,r.lat,r.lng)}));
+  const list = all
+    .filter(r => resKind === 'all' || r.kind === resKind)
+    .sort((a,b) => (b.curated?1:0)-(a.curated?1:0) || a.m-b.m)
+    .slice(0,40);
+
+  if(!list.length){
+    const why = resProblems.length
+      ? '<br><span style="color:var(--warn)">Some sources failed: ' + escapeHtml(resProblems[0]) + '</span>'
+      : '';
+    el.innerHTML = '<div class="empty">'
+      + (all.length ? 'Nothing of that kind within a mile.<br>Try “All”.'
+                    : 'No places found within a mile.')
+      + why + '</div>';
+    return;
+  }
+
+  el.innerHTML = list.map(r => {
+    const ic = RES_KINDS.find(k => k.id === r.kind)?.icon || '📍';
+    const bits = [];
+    if(r.note)      bits.push(escapeHtml(r.note));
+    if(r.vicinity)  bits.push(escapeHtml(r.vicinity));
+    if(r.open === true)  bits.push('Open now');
+    if(r.open === false) bits.push('Closed now');
+    if(r.hours)     bits.push(escapeHtml(r.hours));
+    if(r.fee)       bits.push('May charge');
+    if(r.wheelchair)bits.push('Step-free');
+    if(r.checked)   bits.push('Hours checked ' + r.checked);
+    const maps = `https://www.google.com/maps/dir/?api=1&destination=${r.lat},${r.lng}`;
+    return `<div class="res">
+      <div class="res-ic">${ic}</div>
+      <div class="res-b">
+        <p class="res-n"><a href="${maps}" target="_blank" rel="noopener">${escapeHtml(r.name)}</a>${
+          r.curated ? '<span class="res-verified">checked</span>' : ''}</p>
+        ${bits.length ? `<p class="res-m">${bits.join(' · ')}</p>` : ''}
+      </div>
+      <div class="res-d">${walkTime(r.m)}</div>
+    </div>`;
+  }).join('');
+}
+
+function buildResFilters(){
+  document.getElementById('helpFilters').innerHTML = RES_KINDS.map(k =>
+    `<button type="button" class="chip" data-kind="${k.id}" aria-pressed="${k.id==='all'}">${k.icon} ${k.label}</button>`
+  ).join('');
+}
+
+document.getElementById('helpFilters').addEventListener('click', e => {
+  const b = e.target.closest('[data-kind]'); if(!b) return;
+  document.querySelectorAll('#helpFilters .chip').forEach(c => c.setAttribute('aria-pressed','false'));
+  b.setAttribute('aria-pressed','true');
+  resKind = b.dataset.kind;
+  renderResources();
+});
+
+buildResFilters();
+
+
+/* ---- auto-fill nearest stop (Google Places, proxied) ---- */
+document.getElementById('stopBtn').addEventListener('click', async e => {
+  const btn  = e.currentTarget;
+  const note = document.getElementById('stopNote');
+  if(!pos){ toast('Need your location first'); return; }
+
+  btn.disabled = true; btn.textContent = 'Looking…';
+  try{
+    const d = await ai({ action:'place', lat:pos.lat, lng:pos.lng });
+    if(!d.best) throw new Error('nothing found');
+
+    document.getElementById('stop').value = d.best;
+    note.hidden = false;
+    note.style.color = 'var(--safe)';
+    note.textContent = d.stop
+      ? 'Nearest transit stop. Edit it if that is not where you are.'
+      : 'Nearest cross streets — no mapped stop here.';
+    btn.textContent = 'Look again';
+  }catch(err){
+    console.error('place', err);
+    note.hidden = false;
+    note.style.color = 'var(--muted)';
+    note.textContent = 'Could not find a stop here — type it in yourself.';
+    btn.textContent = "Use the stop I'm standing at";
+  }
+  btn.disabled = false;
+});
+
+
+/* ================= DPD reported incidents (City of Detroit open data) =================
+   Source: RMS Crime Incidents, Detroit Police Department, updated daily.
+   Shown as counts near transit points over a stated window — never as an area rating. */
+
+const DPD_URL = 'https://services2.arcgis.com/qvkbeam7Wirps6zC/arcgis/rest/services/RMS_Crime_Incidents/FeatureServer/0/query';
+const DPD_DAYS = 90;
+
+/* charges that plausibly affect someone waiting at or walking to a stop */
+const DPD_CATS = ['ASSAULT','ROBBERY','WEAPON','HOMICIDE','KIDNAP','SEX','LARCENY','STOLEN VEHICLE','CARJACK'];
+
+let dpdOn = false, dpdLayer = null, dpdCache = null, dpdCacheAt = 0;
+
+function dpdSince(){
+  const d = new Date(Date.now() - DPD_DAYS*86400000);
+  return d.toISOString().slice(0,10) + ' 00:00:00';
+}
+
+async function fetchDPD(bounds){
+  const sw = bounds.getSouthWest(), ne = bounds.getNorthEast();
+  const params = new URLSearchParams({
+    where: `incident_occurred_at >= TIMESTAMP '${dpdSince()}' AND (` + DPD_CATS.map(c => `offense_category LIKE '%${c}%'`).join(' OR ') + ')',
+    geometry: `${sw.lng},${sw.lat},${ne.lng},${ne.lat}`,
+    geometryType: 'esriGeometryEnvelope',
+    inSR: '4326', outSR: '4326',
+    spatialRel: 'esriSpatialRelIntersects',
+    outFields: 'offense_category,incident_occurred_at,incident_hour_of_day,nearest_intersection',
+    returnGeometry: 'true',
+    resultRecordCount: '2000',
+    f: 'geojson'
+  });
+
+  const r = await fetch(DPD_URL + '?' + params.toString());
+  if(!r.ok) throw new Error('DPD ' + r.status);
+  const gj = await r.json();
+
+  return (gj.features || []).map(f => {
+    const c = f.geometry?.coordinates;
+    if(!c) return null;
+    const p = f.properties || {};
+    return {
+      lat: c[1], lng: c[0],
+      charge: p.offense_category || 'Incident',
+      hour: p.incident_hour_of_day,
+      at: p.incident_occurred_at,
+      where: p.nearest_intersection || null
+    };
+  }).filter(Boolean);
+}
+
+function dpdGrid(rows){
+  const cells = new Map();
+  rows.forEach(r => {
+    const k = r.lat.toFixed(3) + ',' + r.lng.toFixed(3);   // ~110m cells
+    const c = cells.get(k) || { lat:0, lng:0, n:0, night:0, charges:{} };
+    c.lat += r.lat; c.lng += r.lng; c.n++;
+    const h = Number(r.hour);
+    if(isFinite(h) && (h >= 20 || h < 6)) c.night++;
+    const key = r.charge.trim();
+    c.charges[key] = (c.charges[key] || 0) + 1;
+    cells.set(k, c);
+  });
+  return [...cells.values()].map(c => ({
+    lat: c.lat/c.n, lng: c.lng/c.n, n: c.n, night: c.night, charges: c.charges
+  }));
+}
+
+function drawDPD(cells){
+  if(dpdLayer) dpdLayer.clearLayers();
+  else dpdLayer = L.layerGroup().addTo(map);
+
+  cells.forEach(c => {
+    const radius = Math.min(60 + c.n*22, 220);
+    const strength = Math.min(0.14 + c.n*0.05, 0.42);
+    L.circle([c.lat, c.lng], {
+      radius, color:'#FF5C5C', weight:1, opacity:.45,
+      fillColor:'#FF5C5C', fillOpacity:strength
+    }).addTo(dpdLayer).bindPopup(
+      `<b>${c.n} reported incident${c.n>1?'s':''}</b><br>
+       <span style="color:#8EA6CC">DPD records, past ${DPD_DAYS} days, within about 110m</span><br>
+       ${Object.entries(c.charges).sort((a,b)=>b[1]-a[1]).slice(0,3)
+          .map(([k,v]) => `${k.toLowerCase()} — ${v}`).join('<br>')}
+       ${c.night ? `<br><span style="color:#F5C21B">${c.night} between 8pm and 6am</span>` : ''}`
+    );
+  });
+}
+
+async function toggleDPD(){
+  const btn = document.getElementById('dpdBtn');
+  if(dpdOn){
+    dpdOn = false;
+    if(dpdLayer) dpdLayer.clearLayers();
+    btn.setAttribute('aria-pressed','false');
+    btn.textContent = 'Reported incidents';
+    document.getElementById('dpdSrc').hidden = true;
+    return;
+  }
+
+  btn.disabled = true; btn.textContent = 'Loading…';
+  try{
+    const fresh = Date.now() - dpdCacheAt < 300000;
+    const rows = (fresh && dpdCache) ? dpdCache : await fetchDPD(map.getBounds());
+    dpdCache = rows; dpdCacheAt = Date.now();
+
+    drawDPD(dpdGrid(rows));
+    dpdOn = true;
+    btn.setAttribute('aria-pressed','true');
+    document.getElementById('dpdSrc').hidden = false;
+    btn.textContent = rows.length ? `Incidents (${rows.length})` : 'No incidents here';
+  }catch(e){
+    console.error('dpd', e);
+    toast('Could not load city crime data');
+    btn.textContent = 'Reported incidents';
+  }
+  btn.disabled = false;
+}
+
+document.getElementById('dpdBtn').addEventListener('click', toggleDPD);
+
+/* refresh the layer when the user pans somewhere new */
+let dpdMoveTimer;
+if(typeof map !== 'undefined' && map){
+  map.on('moveend', () => {
+    if(!dpdOn) return;
+    clearTimeout(dpdMoveTimer);
+    dpdMoveTimer = setTimeout(async () => {
+      try{
+        const rows = await fetchDPD(map.getBounds());
+        dpdCache = rows; dpdCacheAt = Date.now();
+        drawDPD(dpdGrid(rows));
+        document.getElementById('dpdBtn').textContent =
+          rows.length ? `Incidents (${rows.length})` : 'No incidents here';
+      }catch(e){ console.warn('dpd refresh', e); }
+    }, 600);
+  });
+}
+
+
+/* ================= Route intelligence =================
+   Every DDOT and SMART route with its real path and stops. Each route is
+   scored on police-reported incidents (City of Detroit open data) within
+   about a block of its stops, plus TransitWatch rider reports. Tap a route
+   to see its problem stops; "Report here" pins a report to that stop, which
+   flows straight into the agency Command Center. */
+
+let routeView = null, routeRows = null, routeAgency = 'all', routeQuery = '';
+let rtMap = null, rtLayer = null, rtStopMarks = new Map();
+let reportAt = null;     // set when a rider reports from a specific stop
+
+function bandClass(b){
+  return b === 'Lower concern' ? 'safe' : b === 'Watch' ? 'watch' : b === 'High concern' ? 'alert' : 'none';
+}
+function tidyCat(c){ return String(c || '').toLowerCase().replace(/\s*-\s*/g, ' - '); }
+
+async function loadRoutes(){
+  const el = document.getElementById('routeList');
+  if(routeView) return loadRouteDetail(routeView);
+
+  if(!routeRows){
+    el.innerHTML = '<div class="empty">Loading routes…</div>';
+    const { data, error } = await db.rpc('route_intel', { days: 30 });
+    if(error){
+      console.error(error);
+      el.innerHTML = '<div class="empty">Could not load the route network.<br><small>' + escapeHtml(error.message || '') + '</small></div>';
+      return;
+    }
+    routeRows = (data || []).map(r => ({ ...r, id: r.route_key }));
+  }
+  if(!routeRows.length){ el.innerHTML = '<div class="empty">Route network not loaded yet.</div>'; return; }
+  renderRoutes();
+}
+
+function routeMeta(r){
+  const bits = [];
+  if(r.band === 'No police data'){
+    bits.push('Runs mostly outside Detroit');
+    if(!r.rider) bits.push('no rider reports yet');
+  }else{
+    bits.push(`${r.police} police incident${r.police===1?'':'s'} near stops`);
+    if(r.police_night) bits.push(`${r.police_night} after dark`);
+  }
+  if(r.rider) bits.push(`<span class="rt-bad">${r.rider} rider report${r.rider===1?'':'s'}</span>`);
+  return bits.join(' · ');
+}
+
+function renderRoutes(){
+  const el = document.getElementById('routeList');
+  const q = routeQuery.trim().toLowerCase();
+  const rows = routeRows.filter(r =>
+    (routeAgency === 'all' || r.agency === routeAgency) &&
+    (!q || (r.short_name||'').toLowerCase().includes(q) || (r.long_name||'').toLowerCase().includes(q))
+  );
+
+  const head = `
+    <div class="rt-controls">
+      <div class="chips" id="rtAgency">
+        <button type="button" class="chip" data-ag="all"   aria-pressed="${routeAgency==='all'}">All</button>
+        <button type="button" class="chip" data-ag="DDOT"  aria-pressed="${routeAgency==='DDOT'}">DDOT</button>
+        <button type="button" class="chip" data-ag="SMART" aria-pressed="${routeAgency==='SMART'}">SMART</button>
+      </div>
+      <input type="search" id="rtSearch" placeholder="Search route or destination" value="${escapeHtml(routeQuery)}">
+      <p class="rt-note">Routes with the most concern first. Scores compare police-reported incidents within a block of each route's stops with other routes, plus rider reports. Tap a route for its problem stops.</p>
+    </div>`;
+
+  if(!rows.length){
+    el.innerHTML = head + '<div class="empty">No routes match that search.</div>';
+    wireRouteControls(); return;
+  }
+
+  el.innerHTML = head + rows.map(r => {
+    const bc = bandClass(r.band);
+    return `<div class="rt" data-route="${escapeHtml(r.id)}">
+      <div class="rt-h">
+        <span class="rt-badge" style="${r.color ? `background:${escapeHtml(r.color)}` : ''}">${escapeHtml(r.agency)} ${escapeHtml(r.short_name||'')}</span>
+        <p class="rt-n">${escapeHtml(r.long_name || '')}</p>
+        <span class="rt-score s-${bc}">${r.score == null ? '—' : r.score}</span>
+      </div>
+      <p class="rt-m"><span class="s-${bc}">${escapeHtml(r.band)}</span> · ${routeMeta(r)}</p>
+    </div>`;
+  }).join('');
+  wireRouteControls();
+}
+
+function wireRouteControls(){
+  const ag = document.getElementById('rtAgency');
+  if(ag) ag.addEventListener('click', e => {
+    const b = e.target.closest('[data-ag]'); if(!b) return;
+    routeAgency = b.dataset.ag; renderRoutes();
+  });
+  const q = document.getElementById('rtSearch');
+  if(q) q.addEventListener('input', e => {
+    routeQuery = e.target.value;
+    const p0 = e.target.selectionStart;
+    renderRoutes();
+    const nq = document.getElementById('rtSearch');
+    if(nq){ nq.focus(); nq.setSelectionRange(p0, p0); }
+  });
+}
+
+function coverageNote(m){
+  if(m.band === 'No police data')
+    return `This route runs mostly outside Detroit, where TransitWatch doesn't have police data yet (${m.coverage_pct}% of its stops are covered). Its safety picture comes from rider reports.`;
+  const part = m.coverage_pct >= 95 ? '' : ` Police data covers about ${m.coverage_pct}% of this route's stops, the parts inside Detroit.`;
+  return `Police-reported incidents: City of Detroit open data, last 30 days, within 150 m (about a block) of a stop.${part}`;
+}
+
+async function loadRouteDetail(id){
+  const el = document.getElementById('routeList');
+  const m = (routeRows || []).find(r => r.id === id);
+  if(!m){ routeView = null; return loadRoutes(); }
+
+  el.innerHTML = '<div class="empty">Loading route…</div>';
+  const [geo, ps] = await Promise.all([
+    db.rpc('route_geo', { in_route: id }),
+    db.rpc('route_problem_stops', { in_route: id, days: 30, lim: 10 }),
+  ]);
+  if(routeView !== id) return;                        // rider moved on
+  if(geo.error || ps.error){
+    console.error(geo.error || ps.error);
+    el.innerHTML = '<button class="rt-back" id="rtBack">← All routes</button><div class="empty">Could not load this route.</div>';
+    return;
+  }
+  const stops = ps.data || [];
+  const bc = bandClass(m.band);
+
+  const facts = [
+    `${m.stops} stops`,
+    m.stops_no_shelter != null ? `${m.stops_no_shelter} without a shelter` : null,
+    m.peak_freq ? `every ${m.peak_freq} min at peak` : null,
+    m.night_freq ? `every ${m.night_freq} min at night` : null,
+    m.weekday_span ? `weekdays ${escapeHtml(m.weekday_span)}` : null,
+  ].filter(Boolean);
+
+  el.innerHTML = `
+    <button class="rt-back" id="rtBack">← All routes</button>
+    <div class="rt-head">
+      <span class="rt-badge big" style="${m.color ? `background:${escapeHtml(m.color)}` : ''}">${escapeHtml(m.agency)} ${escapeHtml(m.short_name||'')}</span>
+      <h2 class="rt-title">${escapeHtml(m.long_name || '')}</h2>
+      <div class="rt-scorebig s-${bc}">${m.score == null ? '—' : m.score}<small>${m.score == null ? '' : '/100 · '}${escapeHtml(m.band)}</small></div>
+      <p class="rt-facts">${facts.join(' · ')}</p>
+      <div class="rt-stats">
+        <div><b>${m.police}</b><span>police incidents near stops</span></div>
+        <div><b>${m.police_night}</b><span>after dark</span></div>
+        <div><b>${m.rider}</b><span>rider reports</span></div>
+      </div>
+    </div>
+    <section class="lv" id="rtLive"><h3 class="rt-sub2">Live right now</h3><p class="lv-note">Checking live service…</p></section>
+    <div id="rtMap" class="rt-map"></div>
+    <p class="rt-legend"><i class="lg-path"></i>Route <i class="lg-stop"></i>Stop — tap for next buses <i class="lg-prob"></i>Problem stop</p>
+
+    <h3 class="rt-sub2">Problem stops</h3>
+    ${stops.length ? stops.map((p, i) => {
+      const flags = [];
+      if(p.is_hub) flags.push('<span class="flag hub">Transit center</span>');
+      else if(p.has_shelter === false) flags.push('<span class="flag">No shelter</span>');
+      if(!p.is_hub && p.has_bench === false) flags.push('<span class="flag">No bench</span>');
+      const line = [];
+      if(p.police) line.push(`${p.police} police incident${p.police===1?'':'s'} within a block`);
+      if(p.police_night) line.push(`${p.police_night} after dark`);
+      if(p.top_category) line.push(`mostly ${escapeHtml(tidyCat(p.top_category))}`);
+      if(p.rider) line.push(`<span class="rt-bad">${p.rider} rider report${p.rider===1?'':'s'}</span>`);
+      return `<div class="pstop" data-i="${i}">
+        <div class="pstop-rank">${i+1}</div>
+        <div class="pstop-b">
+          <p class="pstop-n">${escapeHtml(p.name || 'Stop ' + p.stop_code)}${p.direction ? ` <span class="pstop-d">${escapeHtml(p.direction)}</span>` : ''}</p>
+          ${flags.length ? `<p class="pstop-f">${flags.join('')}</p>` : ''}
+          <p class="pstop-m">${line.join(' · ')}</p>
+          <div class="pstop-a">
+            <button type="button" class="ai-btn sm" data-next="${i}">Next bus</button>
+            <button type="button" class="ai-btn sm" data-show="${i}">Show on map</button>
+            <button type="button" class="ai-btn sm" data-report="${i}">Report here</button>
+          </div>
+          <div class="pstop-arr" id="pa-${i}" hidden></div>
+        </div>
+      </div>`;
+    }).join('') : `<div class="empty">${m.band === 'No police data'
+        ? 'No rider reports on this route yet.<br>Riding it? Tap a stop on the map, or post what you see.'
+        : 'Nothing reported within a block of this route\'s stops in the last 30 days.'}</div>`}
+    <p class="rt-cov">${coverageNote(m)}</p>
+  `;
+  el._stops = stops;
+  el._meta = m;
+  drawRouteMap(geo.data || {}, stops, m);
+  loadRouteLive(id, m);
+}
+
+function drawRouteMap(g, problems, meta){
+  if(rtMap){ rtMap.remove(); rtMap = null; }
+  rtStopMarks = new Map();
+  const box = document.getElementById('rtMap');
+  if(!box) return;
+
+  rtMap = L.map(box, { zoomControl:false, attributionControl:false });
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19 }).addTo(rtMap);
+  rtLayer = L.layerGroup().addTo(rtMap);
+
+  const bounds = [];
+  (g.path || []).forEach(p => {
+    const gj = L.geoJSON(p.geometry, { style:{ color:'#F5C21B', weight:4, opacity:.85 } }).addTo(rtLayer);
+    const b = gj.getBounds(); if(b.isValid()) bounds.push(b);
+  });
+  (g.stops || []).forEach(st => {
+    const mk = L.circleMarker([st.lat, st.lng], { radius:4, color:'#8EA6CC', weight:1, fillColor:'#8EA6CC', fillOpacity:.9 })
+      .addTo(rtLayer).bindPopup(`<b>${escapeHtml(st.name || 'Stop')}</b>${st.direction ? '<br>' + escapeHtml(st.direction) : ''}`);
+    if(meta && st.code) mk.on('click', () => stopArrivalsPopup(mk, meta.agency, st.code, `${st.name || 'Stop'}${st.direction ? ' · ' + st.direction : ''}`));
+  });
+  problems.forEach((p, i) => {
+    const r = Math.min(7 + Math.sqrt(p.concern) * 1.6, 17);
+    const mk = L.circleMarker([p.lat, p.lng], { radius:r, color:'#fff', weight:2,
+      fillColor: p.rider_dangerous ? '#FF5C5C' : '#F5A623', fillOpacity:.9 })
+      .addTo(rtLayer)
+      .bindPopup(`<b>${i+1}. ${escapeHtml(p.name || 'Stop')}</b><br>${p.police} police incidents within a block · ${p.police_night} after dark${
+        p.rider ? `<br>${p.rider} rider reports` : ''}`);
+    rtStopMarks.set(i, mk);
+  });
+
+  if(bounds.length){
+    const all = bounds.reduce((a, b) => a.extend(b), L.latLngBounds(bounds[0].getSouthWest(), bounds[0].getNorthEast()));
+    rtMap.fitBounds(all.pad(0.08));
+  }else{
+    rtMap.setView([42.3314, -83.0458], 12);
+  }
+  setTimeout(() => rtMap && rtMap.invalidateSize(), 80);
+}
+
+document.getElementById('routeList').addEventListener('click', e => {
+  const el = document.getElementById('routeList');
+  if(e.target.closest('#rtBack')){
+    routeView = null;
+    clearInterval(rtLiveTimer);
+    if(rtMap){ rtMap.remove(); rtMap = null; }
+    loadRoutes(); return;
+  }
+  const nx = e.target.closest('[data-next]');
+  if(nx){
+    const i = Number(nx.dataset.next), p = (el._stops || [])[i], m = el._meta, box = document.getElementById('pa-' + i);
+    if(!p || !m || !box) return;
+    if(!box.hidden){ box.hidden = true; nx.textContent = 'Next bus'; return; }
+    box.hidden = false; box.innerHTML = '<p class="lv-note">Checking next buses…</p>'; nx.textContent = 'Hide';
+    live({ action:'stop', agency:m.agency, code:p.stop_code })
+      .then(d => { box.innerHTML = arrList(d.arrivals.slice(0, 4), true); })
+      .catch(() => { box.innerHTML = '<p class="lv-note">Live arrivals are unavailable right now.</p>'; });
+    return;
+  }
+  const show = e.target.closest('[data-show]');
+  if(show){
+    const i = Number(show.dataset.show), p = (el._stops || [])[i];
+    if(p && rtMap){
+      rtMap.setView([p.lat, p.lng], 17);
+      rtStopMarks.get(i)?.openPopup();
+      document.getElementById('rtMap').scrollIntoView({ behavior:'smooth', block:'center' });
+    }
+    return;
+  }
+  const rep = e.target.closest('[data-report]');
+  if(rep){
+    const p = (el._stops || [])[Number(rep.dataset.report)], m = el._meta;
+    if(!p || !m) return;
+    reportAt = { lat: p.lat, lng: p.lng, label: p.name };
+    document.getElementById('route').value = `${m.agency} ${m.short_name}`;
+    document.getElementById('stop').value = p.name || '';
+    document.getElementById('pinNote').textContent =
+      `Pinned to ${p.name || 'this stop'} on ${m.agency} ${m.short_name}. No account, no name attached. TransitWatch is not an emergency service — call 911 for anything urgent.`;
+    switchView('report');
+    window.scrollTo({ top: 0 });
+    return;
+  }
+  const card = e.target.closest('[data-route]');
+  if(card){ routeView = card.dataset.route; loadRouteDetail(routeView); }
+});
+
+
+/* ================= Live service =================
+   How long until the bus comes, whether it's running on time, trips the
+   agency canceled, detours, and buses that have stopped moving mid-route —
+   all from DDOT's and SMART's own live feeds, via the tw-live function.
+   A bus is flagged "not moving" only after 10+ minutes in one spot away
+   from the ends of its trip; TransitWatch never claims a breakdown. */
+
+let rtLiveTimer = null, rtBusLayer = null;
+
+async function live(params){
+  const r = await fetch(SUPABASE_URL + '/functions/v1/tw-live?' + new URLSearchParams(params));
+  const d = await r.json();
+  if(!r.ok || d.error) throw new Error(d.error || ('HTTP ' + r.status));
+  return d;
+}
+function minsOf(sec){ return Math.max(1, Math.round(Math.abs(sec) / 60)); }
+function statusLabel(x){
+  if(x.status === 'stopped') return `Not moving ${x.stopped_min} min`;
+  if(x.status === 'late')    return `${minsOf(x.delay)} min late`;
+  if(x.status === 'early')   return `${minsOf(x.delay)} min early`;
+  if(x.status === 'on_time') return 'On time';
+  return '';
+}
+function statusChip(x){ const t = statusLabel(x); return t ? `<span class="st ${x.status}">${t}</span>` : ''; }
+function etaIn(at, now){ const m = Math.round((at - now) / 60); return m <= 0 ? 'now' : `in ${m} min`; }
+function walkMin(m){ return `${Math.max(1, Math.round(m / 80))} min walk`; }
+function effectName(e){
+  return ({ DETOUR:'Detour', NO_SERVICE:'No service', REDUCED_SERVICE:'Reduced service',
+            SIGNIFICANT_DELAYS:'Significant delays', STOP_MOVED:'Stop moved' })[e] || 'Service alert';
+}
+
+function arrRow(a, showRoute){
+  const rt = showRoute ? `<b>${escapeHtml(String(a.route || ''))}</b> ` : '';
+  if(a.canceled){
+    return `<div class="arr x"><div class="min">${escapeHtml(a.scheduled || '')}</div>
+      <div class="to">${rt}${a.headsign ? 'to ' + escapeHtml(a.headsign) : ''}</div><span class="st canceled">Canceled</span></div>`;
+  }
+  const m = a.minutes <= 0 ? 'Due' : `${a.minutes}<small>min</small>`;
+  return `<div class="arr"><div class="min">${m}</div>
+    <div class="to">${a.tracked ? '<i class="dot-live" title="This bus is reporting its position live"></i>' : ''}${rt}${
+      a.headsign ? 'to ' + escapeHtml(a.headsign) : ''} ${statusChip(a)}${a.tracked ? '' : ' <span>· scheduled</span>'}</div></div>`;
+}
+function arrList(list, showRoute){
+  return list.length ? list.map(a => arrRow(a, showRoute)).join('')
+    : '<p class="lv-note">No buses predicted at this stop in the next two hours.</p>';
+}
+
+function busIcon(v){
+  const label = (v.route || '').toString().slice(0, 4) || 'BUS';
+  return L.divIcon({ className:'', html:`<div class="bus ${escapeHtml(v.status || '')}">${escapeHtml(label)}</div>`,
+                     iconSize:[26,26], iconAnchor:[13,13] });
+}
+function busPopup(v){
+  const s = statusLabel(v);
+  const col = { on_time:'#1A9E62', late:'#B76E00', early:'#1F6FA3', stopped:'#C62828' }[v.status] || '#333';
+  return `<b>${escapeHtml(v.agency || '')} ${escapeHtml(String(v.route || '—'))}</b>${v.headsign ? ' to ' + escapeHtml(v.headsign) : ''}<br>` +
+    (s ? `<b style="color:${col}">${s}</b>${v.status === 'stopped' ? ' · possible breakdown or hold-up' : ''}<br>` : '') +
+    (v.next_stop ? `Next stop: ${escapeHtml(v.next_stop)}<br>` : '') +
+    `<small style="color:#5B6B85">Bus ${escapeHtml(String(v.vid || v.id))}${v.speed != null ? ' · ' + Math.round(v.speed * 2.237) + ' mph' : ''}</small>`;
+}
+
+async function stopArrivalsPopup(marker, agency, code, name){
+  marker.setPopupContent(`<b>${escapeHtml(name)}</b><br><small>Checking next buses…</small>`);
+  try{
+    const d = await live({ action:'stop', agency, code });
+    marker.setPopupContent(`<b>${escapeHtml(name)}</b><div class="pop-arr">${arrList(d.arrivals.slice(0, 4), true)}</div>`);
+  }catch(e){
+    marker.setPopupContent(`<b>${escapeHtml(name)}</b><br><small>Live arrivals are unavailable right now.</small>`);
+  }
+}
+
+/* ---- route screen: live section + buses on the route map ---- */
+async function loadRouteLive(id, m){
+  clearInterval(rtLiveTimer);
+  const run = async () => {
+    const el = document.getElementById('rtLive');
+    if(routeView !== id || !el){ clearInterval(rtLiveTimer); return; }
+    try{
+      const d = await live({ action:'route', route:id });
+      if(routeView !== id) return;
+      renderRouteLive(d, m);
+      drawRouteBuses(d.buses);
+    }catch(e){
+      console.warn('route live', e);
+      if(!el.dataset.ok) el.innerHTML = '<h3 class="rt-sub2">Live right now</h3><p class="lv-note">Live service data is unavailable right now.</p>';
+    }
+  };
+  await run();
+  rtLiveTimer = setInterval(run, 30000);
+}
+
+function renderRouteLive(d, m){
+  const el = document.getElementById('rtLive'); if(!el) return;
+  el.dataset.ok = '1';
+  const n = d.now, rated = !!(d.feeds && d.feeds.on_time_rated), ag = escapeHtml(m.agency);
+  const parts = [`<b>${n.buses}</b> bus${n.buses === 1 ? '' : 'es'} running`];
+  if(rated){
+    if(n.on_time) parts.push(`${n.on_time} on time`);
+    if(n.late) parts.push(`<span class="s-watch">${n.late} late</span>`);
+    if(n.early) parts.push(`${n.early} early`);
+  }
+  if(n.stopped) parts.push(`<span class="s-alert">${n.stopped} not moving</span>`);
+
+  let h = '<h3 class="rt-sub2"><span class="pulse"></span>Live right now</h3>';
+  h += `<p class="lv-line">${n.buses ? parts.join(' · ') : 'No buses on this route are reporting right now.'}</p>`;
+  if(rated && d.on_time_today != null){
+    h += `<p class="lv-note">${d.on_time_today}% on time today, checked every minute (on time = no more than 1 min early or 5 min late).</p>`;
+  }else if(!rated){
+    h += `<p class="lv-note">Arrival times here are live from ${ag}. On time / late labels need ${ag}'s current timetable, which TransitWatch is still loading, so they're off for now rather than guessed.</p>`;
+  }
+
+  d.buses.filter(b => b.status === 'stopped').forEach(b => {
+    h += `<div class="lv-card bad"><b>Bus ${escapeHtml(b.vid)} hasn't moved in ${b.stopped_min} min</b>${
+      b.next_stop ? `Near ${escapeHtml(b.next_stop)}. ` : ''}Possible breakdown or hold-up — expect a longer wait for buses behind it.<br>
+      <small>Flagged by TransitWatch from the bus's live position; not confirmed by ${ag}.</small></div>`;
+  });
+
+  const today = d.canceled_today || [], now = d.canceled_now || [];
+  const cancelN = Math.max(today.length, now.length);
+  if(cancelN){
+    const times = today.map(c => c.sched_start).filter(Boolean);
+    h += `<div class="lv-card bad"><b>${cancelN} trip${cancelN === 1 ? '' : 's'} canceled today</b>${
+      times.length ? 'Scheduled ' + times.map(escapeHtml).join(', ') + '. ' : ''}${ag} canceled ${cancelN === 1 ? 'this run' : 'these runs'}, so expect longer gaps between buses.</div>`;
+  }
+
+  (d.alerts || []).forEach(a => {
+    h += `<div class="lv-card"><b>${escapeHtml(a.header || effectName(a.effect))}</b>${escapeHtml(a.description || '')}<br><small>${ag} service alert</small></div>`;
+  });
+
+  const rows = d.buses.filter(b => b.status !== 'stopped' && b.status !== 'no_trip');
+  if(rows.length){
+    h += '<div style="margin-top:8px">' + rows.map(b => `<div class="bus-row"><div class="bid">#${escapeHtml(b.vid)}</div>
+      <div class="bb">${b.headsign ? 'To ' + escapeHtml(b.headsign) : 'In service'} ${statusChip(b)}${
+        b.next_stop ? `<br><span>Next: ${escapeHtml(b.next_stop)}${b.next_at ? ' · ' + etaIn(b.next_at, d.at) : ''}</span>` : ''}</div></div>`).join('') + '</div>';
+  }
+  h += `<p class="lv-note">Tap any stop on the map for its next buses. Source: ${ag} live feed, refreshed every 30 seconds.</p>`;
+  el.innerHTML = h;
+}
+
+function drawRouteBuses(list){
+  if(!rtMap) return;
+  if(!rtBusLayer || !rtMap.hasLayer(rtBusLayer)) rtBusLayer = L.layerGroup().addTo(rtMap);
+  rtBusLayer.clearLayers();
+  list.filter(v => v.status !== 'no_trip').forEach(v =>
+    L.marker([v.lat, v.lng], { icon: busIcon(v), zIndexOffset: 500 }).addTo(rtBusLayer).bindPopup(busPopup(v)));
+}
+
+/* ---- Nearby tab: stops within walking distance with their next buses ---- */
+let nbAt = 0, nbBusy = false;
+async function loadNearBuses(force){
+  const el = document.getElementById('nbList'); if(!el) return;
+  if(nbBusy || (!force && Date.now() - nbAt < 25000)) return;
+  nbBusy = true;
+  try{
+    const d = await live({ action:'near', lat: pos.lat, lng: pos.lng });
+    nbAt = Date.now();
+    const unrated = Object.entries(d.feeds || {}).filter(([, f]) => !f.on_time_rated).map(([a]) => a);
+    el.innerHTML = d.stops.length
+      ? d.stops.map(s => `<div class="nb-stop"><h4>${escapeHtml(s.name)} <span>${escapeHtml(s.agency)} · ${walkMin(s.meters)}</span></h4>${arrList(s.arrivals, true)}</div>`).join('') +
+        `<p class="lv-note"><i class="dot-live"></i>bus is reporting its position live · "scheduled" means it hasn't started that trip yet.${
+          unrated.length ? ` On time / late labels are off for ${unrated.join(' and ')} buses until TransitWatch loads the current timetable; arrival times are still live.` : ''}</p>`
+      : '<div class="empty">No buses predicted at stops within a half mile of you.</div>';
+  }catch(e){
+    console.warn('near buses', e);
+    el.innerHTML = '<div class="empty">Live arrivals are unavailable right now.</div>';
+  }
+  nbBusy = false;
+}
+document.getElementById('nbRefresh').addEventListener('click', () => loadNearBuses(true));
+setInterval(() => { if(document.getElementById('v-near').classList.contains('on')) loadNearBuses(); }, 30000);
+
+
+/* ================= Live buses (GTFS-Realtime, proxied) =================
+   Agency vehicle positions via the tw-live edge function. SMART runs a
+   BusTime system; DDOT has no documented public realtime feed, so the
+   function probes known endpoints and uses whichever answers. */
+
+const LIVE_URL = SUPABASE_URL + '/functions/v1/tw-live';
+let busOn = false, busLayer = null, busTimer = null, busMarks = new Map();
+
+async function fetchBuses(){
+  const r = await fetch(LIVE_URL, {
+    method:'POST',
+    headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + SUPABASE_KEY },
+    body: JSON.stringify({ action:'vehicles' })
+  });
+  const d = await r.json();
+  if(!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+  return d;
+}
+
+function drawBuses(list){
+  if(!busLayer) busLayer = L.layerGroup().addTo(map);
+  const live = new Set();
+
+  list.forEach(v => {
+    live.add(v.id);
+    const pos0 = [v.lat, v.lng];
+    const existing = busMarks.get(v.id);
+
+    if(existing){
+      existing.setLatLng(pos0);          // slides to the new position
+      if(existing._st !== v.status){ existing.setIcon(busIcon(v)); existing._st = v.status; }
+      existing.setPopupContent(busPopup(v));
+      return;
+    }
+    const m = L.marker(pos0, { icon: busIcon(v) }).addTo(busLayer);
+    m._st = v.status;
+    m.bindPopup(busPopup(v));
+    busMarks.set(v.id, m);
+  });
+
+  // drop vehicles that left the feed
+  busMarks.forEach((m, id) => {
+    if(!live.has(id)){ busLayer.removeLayer(m); busMarks.delete(id); }
+  });
+}
+
+async function refreshBuses(quiet){
+  const btn = document.getElementById('busBtn');
+  try{
+    const d = await fetchBuses();
+    if(!d.count){
+      if(!quiet) toast('No live bus data available right now');
+      btn.textContent = 'Buses offline';
+      return false;
+    }
+    drawBuses(d.vehicles);
+    btn.textContent = `Live buses (${d.count})`;
+    return true;
+  }catch(e){
+    console.warn('buses', e);
+    if(!quiet) toast('Could not reach the live bus feed');
+    btn.textContent = 'Buses offline';
+    return false;
+  }
+}
+
+async function toggleBuses(){
+  const btn = document.getElementById('busBtn');
+
+  if(busOn){
+    busOn = false;
+    clearInterval(busTimer); busTimer = null;
+    if(busLayer) busLayer.clearLayers();
+    busMarks.clear();
+    btn.setAttribute('aria-pressed','false');
+    btn.textContent = 'Live buses';
+    return;
+  }
+
+  btn.disabled = true; btn.textContent = 'Loading…';
+  const ok = await refreshBuses(false);
+  btn.disabled = false;
+
+  if(!ok){ btn.setAttribute('aria-pressed','false'); return; }
+  busOn = true;
+  btn.setAttribute('aria-pressed','true');
+  busTimer = setInterval(() => refreshBuses(true), 15000);
+}
+
+document.getElementById('busBtn').addEventListener('click', toggleBuses);
+
+/* stop polling the agency feed while the app is in the background */
+document.addEventListener('visibilitychange', () => {
+  if(document.hidden){ clearInterval(busTimer); busTimer = null; }
+  else if(busOn && !busTimer){
+    refreshBuses(true);
+    busTimer = setInterval(() => refreshBuses(true), 15000);
+  }
+});
+
+
+/* ================= Weather =================
+   Open-Meteo: free, keyless, no account. Used for one decision only —
+   is it rough to stand outside at this stop right now, and if so,
+   where is the nearest indoor place. */
+
+const WMO = {
+  0:['Clear','☀️'], 1:['Mostly clear','🌤'], 2:['Partly cloudy','⛅'], 3:['Overcast','☁️'],
+  45:['Fog','🌫'], 48:['Freezing fog','🌫'],
+  51:['Light drizzle','🌦'], 53:['Drizzle','🌦'], 55:['Heavy drizzle','🌦'],
+  56:['Freezing drizzle','🌧'], 57:['Freezing drizzle','🌧'],
+  61:['Light rain','🌧'], 63:['Rain','🌧'], 65:['Heavy rain','🌧'],
+  66:['Freezing rain','🌧'], 67:['Freezing rain','🌧'],
+  71:['Light snow','🌨'], 73:['Snow','🌨'], 75:['Heavy snow','🌨'], 77:['Snow grains','🌨'],
+  80:['Rain showers','🌦'], 81:['Rain showers','🌧'], 82:['Heavy showers','🌧'],
+  85:['Snow showers','🌨'], 86:['Heavy snow showers','🌨'],
+  95:['Thunderstorm','⛈'], 96:['Thunderstorm','⛈'], 99:['Thunderstorm','⛈'],
+};
+
+let wxAt = 0, wxKey = null;
+
+async function loadWeather(){
+  if(!pos) return;
+  const key = pos.lat.toFixed(2) + ',' + pos.lng.toFixed(2);
+  if(key === wxKey && Date.now() - wxAt < 900000) return;   // 15 min
+
+  try{
+    const u = 'https://api.open-meteo.com/v1/forecast'
+      + `?latitude=${pos.lat}&longitude=${pos.lng}`
+      + '&current=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m'
+      + '&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=auto';
+    const r = await fetch(u);
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    const c = d.current;
+    if(!c) throw new Error('no current block');
+
+    wxKey = key; wxAt = Date.now();
+    paintWeather({
+      temp:   Math.round(c.temperature_2m),
+      feels:  Math.round(c.apparent_temperature),
+      code:   c.weather_code,
+      wind:   Math.round(c.wind_speed_10m),
+      precip: c.precipitation,
+    });
+  }catch(e){
+    console.warn('weather', e);
+    document.getElementById('wx').hidden = true;
+  }
+}
+
+function paintWeather(w){
+  const [label, icon] = WMO[w.code] || ['', '🌡'];
+  const el = document.getElementById('wx');
+  el.hidden = false;
+  el.innerHTML = `${icon} <b>${w.temp}°</b>`
+    + (Math.abs(w.feels - w.temp) >= 3 ? ` <span class="feels">feels ${w.feels}°</span>` : '')
+    + (label ? ` <span class="feels">· ${escapeHtml(label)}</span>` : '');
+
+  /* is it rough to stand outside right now? */
+  const snow  = w.code >= 71 && w.code <= 77 || w.code === 85 || w.code === 86;
+  const rain  = (w.code >= 51 && w.code <= 67) || (w.code >= 80 && w.code <= 82) || w.code >= 95;
+  const cold  = w.feels <= 32;
+  const chill = w.feels <= 45 && w.wind >= 15;
+  const hot   = w.feels >= 90;
+
+  let msg = null, kind = 'cold';
+  if(cold)       { msg = `Feels like ${w.feels}° — waiting outside is risky for long.`; kind = 'cold'; }
+  else if(hot)   { msg = `Feels like ${w.feels}° — get out of the heat if the wait is long.`; kind = 'hot'; }
+  else if(snow)  { msg = `${label} and ${w.temp}° — shelters may be slick or unusable.`; kind = 'cold'; }
+  else if(rain)  { msg = `${label} — worth knowing which stops near you are covered.`; kind = 'wet'; }
+  else if(chill) { msg = `${w.wind} mph wind, feels like ${w.feels}°.`; kind = 'cold'; }
+
+  const bar = document.getElementById('shelter');
+  if(!msg){ bar.hidden = true; return; }
+  bar.hidden = false;
+  bar.className = 'shelter ' + kind;
+  document.getElementById('shelterTxt').textContent = msg;
+}
+
+/* jump straight to indoor places */
+document.getElementById('shelterBtn').addEventListener('click', () => {
+  resKind = 'indoors';
+  switchView('help');
+  loadResources().then(() => {
+    document.querySelectorAll('#helpFilters .chip').forEach(c =>
+      c.setAttribute('aria-pressed', String(c.dataset.kind === 'indoors')));
+  });
+});
+
+/* ================= Kids: school bus stop safety =================
+   A parent saves their child's bus stop (kept only on this phone). For each
+   stop TransitWatch shows police-reported incidents within about a block
+   (City of Detroit open data, past 30 days), how many happened around the
+   child's pickup and drop-off hours, and TransitWatch rider reports nearby.
+   Incidents that weren't there the last time the parent looked are flagged
+   as new. */
+
+const KID_KEY = 'tw_kidstops';
+const KID_RADIUS_M = 150;      // about a block, same as route scoring
+const KID_DAYS = 30;
+const KID_WINDOW_H = 1;        // +/- hours around pickup / drop-off
+
+let kidPickMap = null, kidPickPin = null, kidPicked = null;
+let kidOpen = null;            // id of the expanded stop
+const kidMaps = {};
+const kidData = {};            // id -> { incidents, reports, fresh:Set }
+
+function kidStops(){
+  try { return JSON.parse(localStorage.getItem(KID_KEY) || '[]'); } catch(e){ return []; }
+}
+function saveKidStops(list){ localStorage.setItem(KID_KEY, JSON.stringify(list)); }
+
+function hourOf(t){ const h = parseInt(String(t || '').split(':')[0], 10); return isFinite(h) ? h : null; }
+function fmtTime(t){
+  const [h, m] = String(t || '').split(':').map(Number);
+  if(!isFinite(h)) return '';
+  const ap = h >= 12 ? 'pm' : 'am', hh = ((h + 11) % 12) + 1;
+  return `${hh}:${String(m || 0).padStart(2, '0')}${ap}`;
+}
+function nearHour(h, target){
+  if(h == null || target == null) return false;
+  const d = Math.abs(h - target);
+  return Math.min(d, 24 - d) <= KID_WINDOW_H;
+}
+function incKey(i){ return `${i.at}|${i.charge}|${i.lat.toFixed(5)},${i.lng.toFixed(5)}`; }
+
+async function fetchStopIncidents(lat, lng){
+  const since = new Date(Date.now() - KID_DAYS * 86400000).toISOString().slice(0, 10) + ' 00:00:00';
+  const params = new URLSearchParams({
+    where: `incident_occurred_at >= TIMESTAMP '${since}' AND (` + DPD_CATS.map(c => `offense_category LIKE '%${c}%'`).join(' OR ') + ')',
+    geometry: `${lng},${lat}`,
+    geometryType: 'esriGeometryPoint',
+    inSR: '4326', outSR: '4326',
+    distance: String(KID_RADIUS_M),
+    units: 'esriSRUnit_Meter',
+    spatialRel: 'esriSpatialRelIntersects',
+    outFields: 'offense_category,incident_occurred_at,incident_hour_of_day,nearest_intersection',
+    orderByFields: 'incident_occurred_at DESC',
+    returnGeometry: 'true',
+    resultRecordCount: '500',
+    f: 'geojson'
+  });
+  const r = await fetch(DPD_URL + '?' + params.toString());
+  if(!r.ok) throw new Error('DPD ' + r.status);
+  const gj = await r.json();
+  return (gj.features || []).map(f => {
+    const c = f.geometry?.coordinates; if(!c) return null;
+    const p = f.properties || {};
+    return {
+      lat: c[1], lng: c[0],
+      charge: tidyCat(p.offense_category || 'Incident'),
+      hour: p.incident_hour_of_day == null ? null : Number(p.incident_hour_of_day),
+      at: p.incident_occurred_at,
+      where: p.nearest_intersection || null
+    };
+  }).filter(Boolean).sort((a, b) => new Date(b.at) - new Date(a.at));
+}
+
+async function fetchStopReports(lat, lng){
+  const { data, error } = await db.rpc('nearby_reports', {
+    in_lat: lat, in_lng: lng, radius_km: 0.3, max_age_days: KID_DAYS
+  });
+  if(error){ console.warn('kid reports', error); return []; }
+  return data || [];
+}
+
+function kidLevel(inc, windowN, reports){
+  const serious = inc.filter(i => /assault|robbery|weapon|homicide|kidnap|sex|carjack/i.test(i.charge)).length;
+  const bad = reports.filter(r => r.severity >= 3).length;
+  if(windowN >= 3 || serious >= 4 || bad >= 1) return 3;
+  if(inc.length || reports.length) return 2;
+  return 1;
+}
+
+function kidSummary(s, inc, amN, pmN, reports){
+  if(!inc.length && !reports.length)
+    return `No police-reported incidents within about a block in the last ${KID_DAYS} days, and no rider reports nearby.`;
+  const counts = {};
+  inc.forEach(i => { counts[i.charge] = (counts[i.charge] || 0) + 1; });
+  const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 2)
+    .map(([c, n]) => `${n} ${c}`).join(', ');
+  const parts = [];
+  if(inc.length) parts.push(`${inc.length} police-reported incident${inc.length === 1 ? '' : 's'} within about a block (${top}).`);
+  const win = amN + pmN;
+  if(inc.length) parts.push(win
+    ? `${win} happened within an hour of ${escapeHtml(s.kid)}'s pickup or drop-off time.`
+    : `None happened within an hour of ${escapeHtml(s.kid)}'s pickup or drop-off time.`);
+  if(reports.length) parts.push(`${reports.length} rider report${reports.length === 1 ? '' : 's'} nearby.`);
+  return parts.join(' ');
+}
+
+function renderKids(){
+  const el = document.getElementById('kidList');
+  const list = kidStops();
+  if(!list.length){
+    el.innerHTML = `<div class="empty" style="padding:28px 12px"><strong>No stops saved yet</strong>
+      Add your child's bus stop to see what's been happening around it.</div>`;
+    return;
+  }
+  el.innerHTML = list.map(s => {
+    const d = kidData[s.id];
+    const head = `
+      <div class="kd-h"><h3>${escapeHtml(s.kid)}'s stop</h3>
+        <span class="kd-times">${fmtTime(s.am)} · ${fmtTime(s.pm)}</span></div>
+      <p class="kd-where">${escapeHtml(s.label || 'Pinned location')}</p>`;
+    if(!d) return `<article class="kd-card" data-id="${s.id}">${head}<p class="kd-sum">Checking the area…</p></article>`;
+    if(d.error) return `<article class="kd-card" data-id="${s.id}">${head}
+      <p class="kd-sum">Couldn't load police data right now. Check your connection and open this tab again.</p></article>`;
+
+    const amH = hourOf(s.am), pmH = hourOf(s.pm);
+    const amN = d.incidents.filter(i => nearHour(i.hour, amH)).length;
+    const pmN = d.incidents.filter(i => nearHour(i.hour, pmH)).length;
+    const lv = kidLevel(d.incidents, amN + pmN, d.reports);
+    const open = kidOpen === s.id;
+
+    const rows = d.incidents.slice(0, 25).map(i => {
+      const isNew = d.fresh.has(incKey(i));
+      const win = nearHour(i.hour, amH) ? ' · near pickup' : nearHour(i.hour, pmH) ? ' · near drop-off' : '';
+      const when = i.at ? new Date(i.at).toLocaleDateString([], { month:'short', day:'numeric' }) : '';
+      const hr = i.hour != null ? fmtTime(`${i.hour}:00`) : '';
+      return `<div class="kd-row${isNew ? ' fresh' : ''}"><span>${isNew ? 'NEW · ' : ''}${escapeHtml(i.charge)}${win}</span>
+        <span class="t">${when}${hr ? ' · ' + hr : ''}</span></div>`;
+    }).join('');
+    const reps = d.reports.slice(0, 10).map(r => `<div class="kd-row"><span>${CAT_LABEL[r.category] || r.category}${
+      r.description ? ' — ' + escapeHtml(r.description) : ''}</span><span class="t">${ago(r.created_at)}</span></div>`).join('');
+
+    return `<article class="kd-card lv${lv}" data-id="${s.id}">
+      ${head}
+      ${d.fresh.size ? `<span class="kd-new">${d.fresh.size} new since you last checked</span>` : ''}
+      <div class="kd-stats">
+        <div><b>${d.incidents.length}</b><span>police incidents, ${KID_DAYS} days</span></div>
+        <div><b>${amN}</b><span>around ${fmtTime(s.am)} pickup</span></div>
+        <div><b>${pmN}</b><span>around ${fmtTime(s.pm)} drop-off</span></div>
+      </div>
+      <p class="kd-sum">${kidSummary(s, d.incidents, amN, pmN, d.reports)}</p>
+      <div class="kd-acts">
+        <button type="button" class="ai-btn sm" data-act="toggle">${open ? 'Hide details' : 'See details'}</button>
+        <button type="button" class="ai-btn sm kd-del" data-act="delete">Remove</button>
+      </div>
+      ${open ? `<div class="kd-detail">
+        <div class="kd-map" id="kdmap-${s.id}"></div>
+        <h4>Police-reported incidents</h4>
+        ${rows || '<div class="kd-row"><span>None in the last ' + KID_DAYS + ' days</span></div>'}
+        <h4>Rider reports nearby</h4>
+        ${reps || '<div class="kd-row"><span>None in the last ' + KID_DAYS + ' days</span></div>'}
+        <p class="kd-src">Police data: Detroit Police Department open data, within ${KID_RADIUS_M} m (about a block) of the stop, past ${KID_DAYS} days. It covers Detroit only and can run a day or two behind. Counts show what was reported, not how safe a place is.</p>
+      </div>` : ''}
+    </article>`;
+  }).join('');
+
+  if(kidOpen && kidData[kidOpen] && !kidData[kidOpen].error) drawKidMap(list.find(s => s.id === kidOpen));
+}
+
+function drawKidMap(s){
+  if(!s) return;
+  const el = document.getElementById('kdmap-' + s.id); if(!el) return;
+  if(kidMaps[s.id]){ kidMaps[s.id].remove(); delete kidMaps[s.id]; }
+  const m = L.map(el, { zoomControl:false, attributionControl:false }).setView([s.lat, s.lng], 17);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19 }).addTo(m);
+  L.circle([s.lat, s.lng], { radius: KID_RADIUS_M, color:'#F5C21B', weight:1, fillOpacity:.06 }).addTo(m);
+  L.circleMarker([s.lat, s.lng], { radius:8, color:'#071736', weight:2, fillColor:'#F5C21B', fillOpacity:1 })
+    .addTo(m).bindPopup(`${escapeHtml(s.kid)}'s stop`);
+  const d = kidData[s.id];
+  d.incidents.forEach(i => {
+    L.circleMarker([i.lat, i.lng], { radius:6, color:'#fff', weight:1,
+      fillColor: d.fresh.has(incKey(i)) ? '#FF5C5C' : '#F5A623', fillOpacity:.9 })
+      .addTo(m).bindPopup(`<b>${escapeHtml(i.charge)}</b><br>${i.at ? new Date(i.at).toLocaleDateString() : ''}${
+        i.where ? '<br>' + escapeHtml(i.where) : ''}`);
+  });
+  kidMaps[s.id] = m;
+  setTimeout(() => m.invalidateSize(), 60);
+}
+
+async function checkKidStop(s){
+  try{
+    const [incidents, reports] = await Promise.all([
+      fetchStopIncidents(s.lat, s.lng), fetchStopReports(s.lat, s.lng)
+    ]);
+    const keys = incidents.map(incKey);
+    const seen = new Set(s.seen || []);
+    /* first check of a new stop: everything is the baseline, nothing is "new" */
+    const fresh = new Set(s.seen ? keys.filter(k => !seen.has(k)) : []);
+    kidData[s.id] = { incidents, reports, fresh };
+    const list = kidStops(); const me = list.find(x => x.id === s.id);
+    if(me){ me.seen = keys; me.checkedAt = new Date().toISOString(); saveKidStops(list); }
+  }catch(e){
+    console.error('kid stop', e);
+    kidData[s.id] = { error: true };
+  }
+}
+
+async function loadKids(){
+  const list = kidStops();
+  list.forEach(s => { delete kidData[s.id]; });
+  renderKids();
+  await Promise.all(list.map(checkKidStop));
+  renderKids();
+}
+
+/* ---- add-a-stop form ---- */
+function setKidPick(lat, lng, label, zoom){
+  kidPicked = { lat, lng, label: label || kidPicked?.label || null };
+  if(!kidPickMap) return;
+  if(kidPickPin) kidPickPin.setLatLng([lat, lng]);
+  else {
+    kidPickPin = L.marker([lat, lng], { draggable:true }).addTo(kidPickMap);
+    kidPickPin.on('dragend', () => {
+      const p = kidPickPin.getLatLng();
+      kidPicked = { lat: p.lat, lng: p.lng, label: kidPicked?.label || null };
+      document.getElementById('kidPickNote').textContent = 'Pin moved. Save when it sits on the stop.';
+    });
+  }
+  kidPickMap.setView([lat, lng], zoom || 17);
+}
+
+function openKidForm(){
+  const f = document.getElementById('kidForm');
+  f.hidden = false;
+  document.getElementById('kidAddBtn').hidden = true;
+  kidPicked = null;
+  if(!kidPickMap){
+    kidPickMap = L.map('kidPickMap', { zoomControl:false, attributionControl:false })
+      .setView([DEFAULT_POS.lat, DEFAULT_POS.lng], 12);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19 }).addTo(kidPickMap);
+    kidPickMap.on('click', e => {
+      setKidPick(e.latlng.lat, e.latlng.lng, null, kidPickMap.getZoom());
+      document.getElementById('kidPickNote').textContent = 'Pin dropped. Drag it if it needs to move.';
+    });
+  }
+  setTimeout(() => kidPickMap.invalidateSize(), 60);
+  document.getElementById('kidName').focus();
+}
+
+function closeKidForm(){
+  document.getElementById('kidForm').hidden = true;
+  document.getElementById('kidAddBtn').hidden = false;
+  document.getElementById('kidForm').reset();
+  if(kidPickPin){ kidPickPin.remove(); kidPickPin = null; }
+  kidPicked = null;
+  document.getElementById('kidPickNote').textContent = 'Search or use your location, then drag the pin to the exact corner.';
+}
+
+async function findKidAddr(){
+  const q = document.getElementById('kidAddr').value.trim();
+  const note = document.getElementById('kidPickNote');
+  if(!q){ note.textContent = 'Type an address or two cross streets first.'; return; }
+  note.textContent = 'Searching…';
+  try{
+    const params = new URLSearchParams({
+      SingleLine: /detroit|mi\b|michigan/i.test(q) ? q : q + ', Detroit, MI',
+      f: 'json', maxLocations: '1', outFields: 'Match_addr',
+      location: `${DEFAULT_POS.lng},${DEFAULT_POS.lat}`
+    });
+    const r = await fetch('https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?' + params);
+    const j = await r.json();
+    const c = j.candidates && j.candidates[0];
+    if(!c){ note.textContent = "Couldn't find that. Try cross streets like \"Gratiot & 8 Mile\", or tap the map."; return; }
+    setKidPick(c.location.y, c.location.x, c.address, 17);
+    note.textContent = `Found ${c.address}. Drag the pin to the exact corner if needed.`;
+  }catch(e){
+    console.error('geocode', e);
+    note.textContent = "Search isn't working right now. Tap the map to drop the pin instead.";
+  }
+}
+
+document.getElementById('kidAddBtn').addEventListener('click', openKidForm);
+document.getElementById('kidCancel').addEventListener('click', closeKidForm);
+document.getElementById('kidFind').addEventListener('click', findKidAddr);
+document.getElementById('kidAddr').addEventListener('keydown', e => {
+  if(e.key === 'Enter'){ e.preventDefault(); findKidAddr(); }
+});
+document.getElementById('kidHere').addEventListener('click', () => {
+  const note = document.getElementById('kidPickNote');
+  if(!navigator.geolocation){ note.textContent = "This phone can't share location. Search or tap the map."; return; }
+  note.textContent = 'Getting your location…';
+  navigator.geolocation.getCurrentPosition(
+    p => { setKidPick(p.coords.latitude, p.coords.longitude, 'Pinned at the stop', 18);
+           note.textContent = 'Pinned where you are. Drag it if needed.'; },
+    () => { note.textContent = 'Location is off. Search or tap the map instead.'; },
+    { enableHighAccuracy:true, timeout:10000 });
+});
+
+document.getElementById('kidForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const kid = document.getElementById('kidName').value.trim();
+  if(!kid){ toast("Add your child's name"); return; }
+  if(!kidPicked){ toast('Set where the stop is first'); return; }
+  const s = {
+    id: crypto.randomUUID(),
+    kid,
+    label: kidPicked.label || document.getElementById('kidAddr').value.trim() || 'Pinned location',
+    lat: kidPicked.lat, lng: kidPicked.lng,
+    am: document.getElementById('kidAm').value || '07:15',
+    pm: document.getElementById('kidPm').value || '15:30',
+    seen: null
+  };
+  const list = kidStops(); list.push(s); saveKidStops(list);
+  closeKidForm();
+  kidOpen = s.id;
+  renderKids();
+  await checkKidStop(s);
+  renderKids();
+  toast('Stop saved');
+});
+
+document.getElementById('kidList').addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if(!b) return;
+  const id = b.closest('.kd-card').dataset.id;
+  if(b.dataset.act === 'toggle'){
+    kidOpen = kidOpen === id ? null : id;
+    renderKids();
+  } else if(b.dataset.act === 'delete'){
+    saveKidStops(kidStops().filter(s => s.id !== id));
+    if(kidMaps[id]){ kidMaps[id].remove(); delete kidMaps[id]; }
+    delete kidData[id];
+    if(kidOpen === id) kidOpen = null;
+    renderKids();
+    toast('Stop removed');
+  }
+});
+
+</script>
+</body>
+</html>
